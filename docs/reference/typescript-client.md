@@ -21,7 +21,7 @@ A method gets a trailing underscore where its plain name would break the client 
 | Option | Meaning |
 |---|---|
 | `baseUrl` | What stands in front of every path, for REST and the hubs: `"https://api.example.com"`, `"/backend"`, or `""` for the page's own origin. No query, no fragment. Required, except next to `adapter`, which brings its own: it is then only for the hubs, and a hub without it needs its `url` (its `start()` rejects otherwise). |
-| `accessTokenFactory` | The bearer token, or `null`, `undefined` or `""` for none. Asked for every REST request without an `Authorization` header of its own (a header parameter), where it wins over one of `headers`, and by a hub connection whenever it connects. |
+| `accessTokenFactory` | The bearer token, or `null`, `undefined` or `""` for none. Asked for every REST request, and by a hub connection whenever it connects. An `Authorization` header of the request itself (a header parameter) wins over the token, and the token wins over one of `headers`. Next to an `adapter` of yours it is not asked for a request that has such a header. |
 | `headers`, `credentials`, `onUnauthorized`, `shouldRefresh`, `sessionKey`, `onResponse` | As in [`createHttpAdapter`](http-adapter.md), for the REST requests. `headers` gets the request it is asked for, with its method and operation ([The request `headers` gets](http-adapter.md#the-request-headers-gets)); its result is added before the token of `accessTokenFactory`, which wins over an `Authorization` of it. The `request` that `onUnauthorized`, `shouldRefresh` and `onResponse` get has the token of `accessTokenFactory` that went out. `onUnauthorized` and `onResponse` may resolve to `handled` ([Handled responses](http-adapter.md#handled-responses)); `shouldRefresh` says which 401s take part in `onUnauthorized` ([Which 401s take part](http-adapter.md#which-401s-take-part)), and `sessionKey` which session the page is in ([Requests of another session](http-adapter.md#requests-of-another-session)). |
 | `fetch` | The function that sends the REST requests in place of the global `fetch`, as in `createHttpAdapter`: for a test with prepared answers, or for a request that outlives the page ([A `fetch` of your own](http-adapter.md#a-fetch-of-your-own)). The hub connections do not use it. |
 | `adapter` | An [HTTP adapter of yours](http-adapter.md#writing-your-own-adapter) in place of the shipped one. The token is added to its requests; `headers`, `credentials`, `fetch`, `onUnauthorized`, `shouldRefresh`, `sessionKey` and `onResponse` are refused next to it with a `TypeError`, since they are the adapter's business. With it, `baseUrl` may be left out: `create<Backend>Client({ adapter })`. An adapter that renews the token itself is used without `accessTokenFactory`, or it repeats a request with the old token ([The shipped adapter as `adapter`](http-adapter.md#the-shipped-adapter-as-adapter)). |
@@ -56,6 +56,8 @@ export interface SampleBackendClient {
 - **`sessionChanged()`** says that another session begins. Call it where a user signs in and where one signs out: a request that was sent before is then not repeated after a 401 as the user who is signed in now ([When the session changes](../guides/authentication.md#when-the-session-changes)). It restarts no hub connection. Next to an `adapter` of yours it calls the one of that adapter, and throws a `TypeError` where it has none.
 - **`hubs`** has one connection per hub, created when the hub is first used and the same object for every later use. Nothing connects before `start()`.
 - **`stop()`** stops every hub connection the client has created. They can be started again.
+
+As with the options, a member is only there where the backend has what it is for: without hubs there is no `hubs` and no `stop()`, without REST no `adapter`, `rest` and `sessionChanged()`.
 
 There is no singleton: two calls create two clients with nothing in common. Create one per application, and on a server one per request.
 
@@ -106,6 +108,7 @@ export async function copyTwice(notes: NotesClient, id: number, key: string, sig
 | A route value | A parameter |
 | A [query object](routes-and-url-values.md#query-objects-fromquery-on-an-object) | A parameter |
 | The body, or the fields of a form | One parameter, `body` or `form` |
+| An object without a source attribute, on a controller without `[ApiController]` ([Where a parameter is read from](routes-and-url-values.md#where-a-parameter-is-read-from)) | A parameter with its own name, in the place of a query object, also where its members are sent as form fields: `up(meta, form)` for `Up(IFormFile file, Meta meta)`. `url` does not take it then. An object with an `IFormFile` among its members is in `form` instead: `up(form)` for `Up(Upload upload)`. |
 | Any other query value: a value, a collection, a [dictionary](routes-and-url-values.md#dictionaries-in-a-query-or-a-form) | A member of `params` |
 | A [header value](routes-and-url-values.md#header-parameters-fromheader) | A member of `params` |
 
@@ -135,8 +138,8 @@ export async function copyTwice(notes: NotesClient, id: number, key: string, sig
 
 | The backend | The calls after the next run |
 |---|---|
-| adds an optional value, wherever it stands among the others | Compile, and send what they sent. |
-| adds the first query or header value, an optional one | Compile, and send what they sent, except for a call that passes `options`: a compile error until it has `undefined` or `{}` before them. |
+| adds an optional value, wherever it stands among the others | Compile, and send what they sent. Only a dictionary is sent by calls that leave it out, as an empty one (`map=`, [Dictionaries](routes-and-url-values.md#dictionaries-in-a-query-or-a-form)). |
+| adds the first query or header value, an optional one | Compile, and send what they sent (a dictionary as above), except for a call that passes `options`: a compile error until it has `undefined` or `{}` before them. |
 | changes the order of the values | Compile, and send what they sent. |
 | removes or renames a value | A compile error in each call that uses it. |
 | adds a required value, or makes one required | A compile error in each call without it. |
@@ -185,7 +188,7 @@ export interface OrdersClientWithUrls extends OrdersClient {
 - **`<Controller>Client`** is unchanged: the methods as plain functions, without the streaming operations. Type a hand-written fake with it.
 - **`<Controller>ClientWithUrls`** is what you get: from `create<Controller>Client`, from `rest.<controller>` of the entry point, from `use<Controller>Client()` in Vue (`Ref<…WithUrls>`) and React.
 - **The wider type goes wherever the narrow one is expected:** a function with a `url` property is still a function. Passing a method as a callback, destructuring it, and `ReturnType` or `Parameters` of it work as before.
-- **A fake typed as the narrow interface is not the wider type.** Code that takes `OrdersClientWithUrls` needs a fake with `url` on each member. The simplest one is the real client on a fake adapter. Or add `url` yourself: `get: Object.assign(async () => order, { url: () => "/orders/7" })`.
+- **A fake typed as the narrow interface is not the wider type.** Code that takes `OrdersClientWithUrls` needs a fake with `url` on each member. The simplest one is the real client on a fake adapter. Or add `url` yourself, next to a function that gives a response arm: `get: Object.assign(async () => ({ status: 200 as const, body: order }), { url: () => "/orders/7" })`.
 - **In an editor** a method shows as a property: `(property) OrdersClientWithUrls.get: (id: string, options?: RequestOptions) => Promise<ApiResponse<200, Order> | UnexpectedResponse>`, with its doc comment. Before, it was `(method) OrdersClient.get(…)`.
 
 ### Spies and mocks
@@ -213,8 +216,8 @@ A test that should run the client itself, with its hooks, its headers and its re
 |---|---|
 | `client` | The typed client of the hub on the shared connection. Subscribe at any time; invoke once the connection is up. |
 | `connection` | The SignalR connection, for what the typed client has no member for, such as a [stream](hub-clients.md#streams). Start and stop it through the `SharedHub`. |
-| `state`, `error`, `connectionId` | The connection's `HubConnectionState` (`Connecting` from the call of `start()` until it is up), what it last failed to start or closed with, and its id while it is up. |
-| `start()` | Connects, asking for the token now. A start while one is under way is that start; a start of a connection that is up does nothing. It rejects with the error the connection failed with, and resolves when `stop()` ends it. |
+| `state`, `error`, `connectionId` | The connection's `HubConnectionState` (`Connecting` from the call of `start()` until it is up), what it last failed to start or closed with, and its id while it is up. A connection that closes because every automatic reconnect failed has no `error`. |
+| `start()` | Connects, asking for the token now. A start while one is under way is that start; a start of a connection that is up or reconnects does nothing and resolves at once. It rejects with the error the connection failed with, and resolves when `stop()` ends it. |
 | `stop()` | Stops the connection, also one that is starting, for every consumer. |
 | `restart()` | `stop()` and `start()`: connects with the current token. |
 | `onStateChanged(listener)` | Calls the listener with the state and the error whenever either changes; returns the function that ends it. |
@@ -225,7 +228,7 @@ The URL of the connection is found as the .NET façade finds it:
 - Else `baseUrl` and the hub's `path`, or the path read from the backend's `MapHub` call ([The route](hub-clients.md#what-is-read-from-a-hub)), joined with one `/`. A `path` that is empty, names a host (`//host/…`) or is an absolute URL is refused with a `TypeError` that says to set `url` instead.
 - A hub whose path could not be read (warning `SW3007`) has none. It is in `hubs` all the same, so a component that uses it can be created; its `start()` rejects with a `TypeError` that says to set `hubs.<hub>.path` or `.url`, and `error` holds it. A hub without a `MapHub` call is assumed at `/hubs/{name}` (warning `SW3008`), and of several calls the first counts (`SW3009`), as for the .NET façade.
 
-The connection reconnects by itself unless `autoReconnect` is `false`. `configure` changes its builder before it is built.
+The connection reconnects by itself unless `autoReconnect` is `false`: SignalR makes four attempts, after waits of 0, 2, 10 and 30 seconds. If all of them fail, `state` is `Disconnected` until you call `start()`; for other waits see [Subscribe to a hub](../guides/hubs.md#typescript). `configure` changes its builder before it is built.
 
 ## Two modes, two shapes
 
@@ -252,7 +255,7 @@ The `vue` adapter adds `composables/use<Backend>Client.ts`:
 
 | Export | Meaning |
 |---|---|
-| `<Backend>ClientPlugin` | `app.use(<Backend>ClientPlugin, create<Backend>Client(…))` provides the client to the whole application. A third argument `{ stopHubsOnUnmount: false }` keeps its hub connections running when the application is unmounted, for a client that several applications share; by default `app.unmount()` stops them (with `app.onUnmount`, Vue 3.5 and later; with an older Vue call `client.stop()` after `app.unmount()`). |
+| `<Backend>ClientPlugin` | `app.use(<Backend>ClientPlugin, create<Backend>Client(…))` provides the client to the whole application. A third argument `{ stopHubsOnUnmount: false }` keeps its hub connections running when the application is unmounted, for a client that several applications share; by default `app.unmount()` stops them (with `app.onUnmount`, Vue 3.5 and later; with an older Vue call `client.stop()` after `app.unmount()`). The third argument is only there where the backend has hubs. |
 | `provide<Backend>Client(client)` | Provides it to the component that calls it in `setup()`, and to its descendants. |
 | `use<Backend>Client()` | The provided client. Throws when it is called outside `setup()` (and outside `app.runWithContext()`), and when none is provided. |
 | `<Backend>ClientKey` | The injection key. |

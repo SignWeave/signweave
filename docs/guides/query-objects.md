@@ -74,7 +74,7 @@ public static async Task<IReadOnlyList<Note>> YellowNotesAsync(INotebookClient c
 
 ## What cannot be sent
 
-A flat query cannot carry everything. A member that is a collection of objects, a dictionary, or an object that contains itself is left out of the request with warning `SW2007`, and so is a member with a binding source of its own (`[FromHeader]`, `[FromRoute]`). A nested object works, in dot notation (`Sort.Field=name`).
+A flat query cannot carry everything. A member that is a collection of objects, a dictionary of objects or an `IReadOnlyDictionary` is left out of the request with warning `SW2007`. So is a member whose type is that of an object it sits in (`Node? Next` in a class `Node`, whose other members are sent), and a member with a binding source of its own (`[FromHeader]`, `[FromRoute]`). A nested object works, in dot notation (`Sort.Field=name`), and so does a `Dictionary<K, V>` of values, as numbered pairs (`Map[0].Key=a&Map[0].Value=1`, [Dictionaries](../reference/routes-and-url-values.md#dictionaries-in-a-query-or-a-form)).
 
 ## See also
 

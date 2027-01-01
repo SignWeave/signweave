@@ -76,12 +76,14 @@ Content types come from `[ProducesResponseType(…, "image/png")]` or `[Produces
 
 ## File uploads
 
-An action that binds form data sends `multipart/form-data`, always, with or without files:
+An action that binds form data sends `multipart/form-data`, with or without files:
 - `IFormFile` (one file);
 - `IFormFileCollection` or a collection of `IFormFile` (several files);
 - `[FromForm]` values;
 - a DTO under `[FromForm]` or with `IFormFile` members, whose members become the form fields;
 - `IFormCollection` (the whole form).
+
+One exception: when no member of the generated form record has a value to send, the .NET client sends an empty `application/x-www-form-urlencoded` body instead, because ASP.NET Core refuses the multipart body that .NET writes for a form without a part. The TypeScript, Vue and React clients send the empty `FormData`, which ASP.NET Core reads.
 
 The client method takes one `form` argument in the place of a body:
 
@@ -89,6 +91,8 @@ The client method takes one `form` argument in the place of a body:
 |---|---|---|
 | TypeScript, Vue, React | An object with one member per form key, e.g. `{ file: Blob; title?: string \| null; tags?: string[] }`. The whole form (`IFormCollection`) is a `FormData`. | `Blob`; a `File` keeps its name. Several files are `Blob[]`. |
 | .NET | A generated record `<Resource><Action>Form`, with required members first and optional ones defaulting to `null`. The whole form is a `MultipartFormDataContent`. | `FileUpload(Stream Content, string FileName, string? ContentType = null)`; several files are `IReadOnlyList<FileUpload>`. The caller owns the stream. |
+
+On a controller without `[ApiController]`, an object parameter that names no source is sent as form fields as well, on `POST`, `PUT` and `PATCH`, unless a `[FromBody]` parameter stands next to it. Its method takes the object itself, not a `form`, and sends no body when the object has no value to send. Next to a file the method takes both, and sends them as one form ([Where a parameter is read from](routes-and-url-values.md#where-a-parameter-is-read-from)). An object with a file among its own members (`IFormFile` or a collection of them) is passed as a `form` instead, like the ones in the table.
 
 <!-- snippet: tests/SignWeave.Docs.Tests/Examples/typescript/files.ts#upload -->
 ```ts
@@ -127,9 +131,10 @@ public static async Task<Attachment> AttachAsync(INotebookClient client, string 
   - **An object without a setter** (`public Inner In { get; } = new();`) is sent as well: MVC fills it in place. A property that computes an object (`=> new()`) is no part of the form.
   - **An object that its initializer creates** (`= new()`) is required where its type has a member the server demands: `[Required]`, or a reference that may not be null and has no initializer. That also holds where the member's type admits null (`Inner? In = new()`). Without a key for that member the server refuses the request.
   - **A member whose type parses itself** (`TryParse`, `IParsable<T>`, a type converter) is sent as its text under its key, `in.S=1-2` (#315). In a type that only forms and queries use, it is an optional `string`; in .NET an init property. An object that only such members fill comes after the form's other fields in .NET, so a call written for an earlier version still compiles. Where the server demands the member, it is required. Where the same type is a JSON body or a response as well, the .NET client leaves it out with `SW2005`: its one record holds the object there.
-  - **Left out with `SW2005`**, each member with its reason: a file inside the object (`IFormFile`, a list of them), because the client's type of the object has no file member; put the file on the DTO itself. A type with a model binder of its own (`[ModelBinder(typeof(X))]`), because only the binder knows which keys it reads. A member with `[FromQuery]`, which is read from the query.
+  - **Left out with `SW2005`**, each member with its reason: a file inside the object (`IFormFile`, a list of them), because the client's type of the object has no file member; put the file on the DTO itself. A type with a model binder of its own (`[ModelBinder(typeof(X))]`), because only the binder knows which keys it reads. A class derived from a collection or a dictionary, or a `SortedDictionary<K, V>`, because the client's type holds it as an object; as a member of the DTO itself it is sent. An object without a constructor model binding can use. A member with `[FromQuery]` or `[FromHeader]`, which is read from there.
 - **A class derived from a collection** (`Tags : List<string>`) is read by model binding as that collection, and none of its own members. As a `[FromForm]` parameter or a DTO member it is a list of its elements, sent as repeated fields (`tags=a&tags=b`, #302). One model binding cannot create or fill (no constructor without parameters, read-only) is left out with `SW2005`.
-- **A member that is a collection of objects**, a struct, or an object that contains itself can't travel in a flat form. It is left out with warning `SW2005`.
-- **A type model binding reads from one text** (`IPAddress`, `Version`, `Uri`, `CultureInfo`, `char`, a type of your own with `TryParse`, `IParsable<T>` or a type converter) is one form field, a `string` the client sends as it is (#302). That holds for a `[FromForm]` parameter and for a DTO member. A framework enum (`DayOfWeek`) is `unknown` / `object`, with warning `SW4002`, and is sent as its text. Before #302 a `[FromForm] IPAddress` was split into fields of its members, and such a DTO member was left out with `SW2005`.
+- **A member that is a collection of objects** or a struct can't travel in a flat form. It is left out with warning `SW2005`.
+- **A member that is an object which contains itself** is sent without the member that leads back to its type: of `Node { Node? Next; int V }` in the field `node` the client sends `node.V=1`, and leaves out `Node.Next` with warning `SW2005`.
+- **A type model binding reads from one text** (`IPAddress`, `Version`, `Uri`, `CultureInfo`, `char`, a type of your own with `TryParse`, `IParsable<T>` or a type converter) is one form field, a `string` the client sends as it is (#302). For a `Uri` the .NET client has a `Uri`. That holds for a `[FromForm]` parameter and for a direct member of the DTO. In an object inside the form, `IPAddress`, `Version`, `CultureInfo` and `char` are `unknown` / `object` instead, with warning `SW4002`, and are sent as their text as well. A framework enum (`DayOfWeek`) is `unknown` / `object`, with warning `SW4002`, and is sent as its text. Before #302 a `[FromForm] IPAddress` was split into fields of its members, and such a DTO member was left out with `SW2005`.
 
 **Not covered yet:** upload progress, a raw request body (`body: Blob`) and resumable transfers (#185).

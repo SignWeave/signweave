@@ -80,7 +80,9 @@ public static async Task<Note?> FindNoteAsync(INotebookClient client, int id)
 }
 ```
 
-Change `Note`, the type of the route parameter, or the statuses of the return type, and after the next run the caller stops compiling until it is adapted. These snippets are part of the tests: they are compiled against a freshly generated client and run against the backend on every test run.
+Rename or remove a member of `Note` that a caller uses, change the route parameter to a type the caller's value does not fit, or remove a status the caller handles, and after the next run the caller stops compiling until it is adapted. An added member does not break these two callers. An added status lands in the `default:` of the `switch` in .NET. The TypeScript compiler reports it in `findNote` only with `noImplicitReturns`; in a function whose return type does not include `undefined`, `strict` is enough.
+
+These snippets are part of the tests: on every CI run they are compiled against a freshly generated client and run against the backend.
 
 ## Getting it
 
@@ -89,7 +91,7 @@ dotnet tool install -g SignWeave.Cli --version 1.0.0-beta.3
 signweave generate --project path/to/Backend.csproj --target typescript --out path/to/frontend/src/generated
 ```
 
-`--target` is `typescript`, `vue`, `react` or `dotnet`. While SignWeave is a pre-release, `dotnet tool install` finds it only with `--version` or `--prerelease`. Generation can also run as part of `dotnet build` (`SignWeave.Build`): [Getting started](docs/getting-started.md) has the steps.
+The backend has to be restored before the first run (`dotnet restore`, or a build, which restores). The tool needs the .NET 10 SDK, which also has to be able to restore and build the backend. `--target` is `typescript`, `vue`, `react` or `dotnet`. While SignWeave is a pre-release, `dotnet tool install` finds it only with `--version` or `--prerelease`. Generation can also run as part of `dotnet build` (`SignWeave.Build`): [Getting started](docs/getting-started.md) has the steps.
 
 ## Documentation
 
@@ -99,11 +101,11 @@ Everything is under [`docs/`](docs/README.md):
 - **[What SignWeave is for](docs/use-cases.md)**: where it fits, where it does not, and what adopting it costs.
 - **[Feature overview](docs/features.md)**: what is supported for which target, what is partial, what is planned.
 - **[Frequently asked questions](docs/faq.md)**: short answers, with links to the details.
-- **Guides**: [response arms](docs/guides/responses.md), [query objects](docs/guides/query-objects.md), [files](docs/guides/files.md), [hubs](docs/guides/hubs.md), [signing in and bearer tokens](docs/guides/authentication.md), [gating CI](docs/guides/ci.md), [moving over step by step](docs/guides/migration.md).
+- **Guides**: [response arms](docs/guides/responses.md), [query objects](docs/guides/query-objects.md), [files](docs/guides/files.md), [hubs](docs/guides/hubs.md), [signing in and bearer tokens](docs/guides/authentication.md), [TanStack Query](docs/guides/tanstack-query.md), [gating CI](docs/guides/ci.md), [moving over step by step](docs/guides/migration.md).
 - **[Reference](docs/README.md#reference)**: `signweave.yaml`, the CLI and MSBuild, diagnostics, and how each part of a backend is mapped.
 - **[Architecture decision records](docs/adr/README.md)**: why it behaves as it does.
 
-The [`samples/`](samples/frontends/README.md) folder has one small application per target against the same backend.
+The [`samples/`](samples/frontends/README.md) folder has one small application per target against the same backend, and a fifth, in Vue, that signs in against a second backend and sends a bearer token.
 
 ## What it does not do
 
@@ -111,7 +113,7 @@ The [`samples/`](samples/frontends/README.md) folder has one small application p
 - No gRPC, GraphQL, or WebSockets other than SignalR.
 - It does not sign anyone in. The clients send a bearer token you give them and report a 401; where the token comes from is your code. The TypeScript adapter can renew a token after a 401 and repeat the request.
 - No retry policy for REST requests, and no reconnect policy other than SignalR's automatic reconnect.
-- Minimal APIs and SignalR streaming are not supported yet. The [feature overview](docs/features.md) names every gap, with the issue where there is one.
+- Minimal APIs and SignalR streaming are not supported yet. The [feature overview](docs/features.md) says what is missing for which target, with the issue where there is one; known bugs and smaller gaps are in the [open issues](https://github.com/SignWeave/signweave/issues).
 
 What comes next is in the milestones and issues of this repository.
 

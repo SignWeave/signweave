@@ -8,9 +8,9 @@ From an ASP.NET Core backend to the first typed call. The steps are the same for
 
 - An ASP.NET Core backend with controllers, hubs or both, that builds.
 - The **.NET 10 SDK**: SignWeave's tool and its build task run on .NET 10.
-- For a TypeScript, Vue or React client: your frontend project. The generated code has no runtime dependency besides `@microsoft/signalr`, and that only when the backend has hubs.
+- For a TypeScript, Vue or React client: your frontend project, with `vue` 3.3 or later for the Vue target, or `react` 18 or later for the React target. The generated code needs one more package, `@microsoft/signalr`, and only when the backend has hubs. Install it in the frontend then (`npm install @microsoft/signalr`): the entry point `client.ts` imports it and does not compile without it, also where you only make REST calls. With `tanstackQuery: true`, which is off by default, the Vue and React output needs TanStack Query as well ([Adapters at a glance](reference/generated-output.md#adapters-at-a-glance)).
 
-The examples on this page are written against a small backend with this controller:
+The TypeScript and .NET examples on this page are written against a small backend, the project `Notebook`, with the controller below. The Vue, React and Blazor examples are from the sample frontends, whose backend is the project `SampleBackend`.
 
 <!-- snippet: tests/SignWeave.Docs.Tests/Backend/Notebook.cs#status-controller -->
 ```csharp
@@ -60,7 +60,9 @@ Run the command again whenever the backend changes. A change that breaks a calle
 
 ### TypeScript
 
-The output is plain TypeScript: `schema.ts` with the types, `rest-client.ts` with one client per controller, `hub-client.ts` with one per hub, a small runtime, and `client.ts`, the entry point over all of them ([generated output](reference/generated-output.md)).
+The output is plain TypeScript: `schema.ts` with the types, `rest-client.ts` with one client per controller, `hub-client.ts` with one per hub, a small runtime, and `client.ts`, the entry point over all of them ([generated output](reference/generated-output.md)). Where the backend has hubs, install `@microsoft/signalr` in the frontend first ([What you need](#what-you-need)).
+
+The files import each other without a file extension, as a bundler resolves them, so set `"moduleResolution": "bundler"` in `tsconfig.json`; a project created with Vite has it already. With `node16` or `nodenext` they compile only as CommonJS, not in an ES module project. `lib` needs `ES2019` or later and `DOM`. All of this holds for Vue and React as well.
 
 The way in is `create<Backend>Client`, named after the backend project. Create it once for the application, with the backend's base URL and later your token; it has one client per controller under `rest` and one shared connection per hub under `hubs`:
 
@@ -92,7 +94,7 @@ export async function showStatus(baseUrl: string): Promise<string> {
         return `Version ${current.version}, ${current.notes} notes`;
     } catch (e) {
         if (e instanceof ApiError) return `The backend answered ${e.status}`;
-        throw e;                                         // no response at all: the network, an abort
+        throw e;                                         // mostly no response: the network, an abort
     }
 }
 ```
@@ -105,7 +107,7 @@ export async function showStatus(baseUrl: string): Promise<string> {
 
 ### Vue
 
-Generate with `--target vue`. The output is the TypeScript client plus, under `composables/`, a plugin that provides the entry point to the application and one composable per controller and per hub.
+Generate with `--target vue`. The output is the TypeScript client plus, under `composables/`, a plugin that provides the entry point to the application and one composable per controller and per hub. The names follow the backend project. In the sample shown here that is `SampleBackend`; for a project `Notebook` they are `createNotebookClient`, `NotebookClientPlugin` and `useNotebookClient`.
 
 Create the client once and install it with the plugin:
 
@@ -157,11 +159,11 @@ onMounted(async () => {
 });
 ```
 
-- `useSampleBackendClient()` returns the object that `createSampleBackendClient` created: `rest` with one client per controller, `hubs` with one shared connection per hub, `adapter`, and `stop()`, which stops every hub connection. The clients are the ones the TypeScript target generates, so everything in the guides about calling a method holds for them.
+- `useSampleBackendClient()` returns the object that `createSampleBackendClient` created: `rest` with one client per controller, `hubs` with one shared connection per hub, `adapter`, `sessionChanged()`, to call where a user signs in or out ([When the session changes](guides/authentication.md#when-the-session-changes)), and `stop()`, which stops every hub connection. The clients are the ones the TypeScript target generates, so everything in the guides about calling a method holds for them.
 - The type of `page` comes from the call: the action declares a page of restaurants, so nothing has to be annotated.
 - `{ pageSize: 10 }` names the query value it sets. Query and header values are always one object, in every target that generates TypeScript ([The parameters of a method](reference/typescript-client.md#the-parameters-of-a-method)).
 - `ok` comes from the same module. It gives the body of the 200, or throws an `ApiError` for any other answer ([The value or an error](guides/responses.md#the-value-or-an-error)).
-- `useSampleBackendClient()` throws when no client is provided. `provideSampleBackendClient(client)` provides one in a component's `setup()` instead of the whole application. Code outside a component, such as a Pinia store's action, cannot inject it: pass the client in, or import it from the module that creates it ([outside a component](reference/typescript-client.md#vue)). `app.unmount()` stops its hub connections.
+- `useSampleBackendClient()` throws when no client is provided. `provideSampleBackendClient(client)` provides one in a component's `setup()` instead of the whole application. Code outside a component, such as a Pinia store's action, cannot inject it: pass the client in, or import it from the module that creates it ([outside a component](reference/typescript-client.md#vue)). With Vue 3.5 or later, `app.unmount()` stops the hub connections of the client the plugin installed; with an older Vue, call `client.stop()` after it. A client provided with `provideSampleBackendClient(client)` is not stopped for you: call its `stop()`.
 - Hubs: `useOrderTrackingHub()` follows the provided client's shared connection; see [Subscribe to a hub](guides/hubs.md).
 
 There are further ways to get the client of one controller:
@@ -174,7 +176,7 @@ These snippets are from the Vue sample, [`samples/frontends/vue`](https://github
 
 ### React
 
-Generate with `--target react`. The output is the TypeScript client plus, under `hooks/`, a provider of the entry point and one hook per controller and per hub.
+Generate with `--target react`. The output is the TypeScript client plus, under `hooks/`, a provider of the entry point and one hook per controller and per hub. The names follow the backend project. In the sample shown here that is `SampleBackend`; for a project `Notebook` they are `createNotebookClient`, `NotebookClientProvider` and `useNotebookClient`.
 
 Create the client once, outside your components, and render the application inside its provider:
 
@@ -225,18 +227,20 @@ These snippets are from the React sample, [`samples/frontends/react`](https://gi
 
 ### .NET
 
-Generate with `--target dotnet`, into a folder of its own:
+Generate with `--target dotnet`, into a folder of its own, outside the folders of the backend and of the application. A project compiles every `.cs` file below its folder, so a client inside one of them has to be excluded in the project file there (`<Compile Remove="generated/**" />` for a folder `generated`, as in the Blazor sample):
 
 ```bash
 signweave generate --project path/to/Backend.csproj --target dotnet --out path/to/Backend.Client
 dotnet add path/to/App.csproj reference path/to/Backend.Client/Backend.Client.csproj
 ```
 
+If you created a project with the template instead (step 1), do not reference that project: it compiles nothing itself. Reference the class library it generates, by default `generated/Backend.Client.csproj` under its folder. Give the template's project another name than the client, such as `-o Backend.Client.Generator`, so that the two are not both called `Backend.Client`.
+
 The output is a class library for `netstandard2.0`, `net8.0` and `net10.0`, named `<Backend>.Client` after the backend project; that is also its root namespace. The backend of the examples is the project `Notebook`, so the client is `Notebook.Client`. Its types are in these namespaces:
 
 | Namespace | What is in it |
 |---|---|
-| `Notebook.Client` | The façade, `NotebookClient` and `INotebookClient`. |
+| `Notebook.Client` | The façade, `NotebookClient` and `INotebookClient`; `EnsureSuccess()`, `ApiException`, `ApiProblem` and `ApiResult`, the base of every result; where the backend has downloads or uploads, `FileResponse` or `FileUpload`. |
 | `Notebook.Client.Extensions` | `AddNotebookClient`, for dependency injection. |
 | `Notebook.Client.Options` | `NotebookClientOptions`. |
 | `Notebook.Client.Contracts` | The types of the backend, such as `ServiceStatus`. |
@@ -312,4 +316,4 @@ builder.Services.AddSampleBackendClient(opts =>
 - **[Guides](README.md#guides):** response arms, query objects, files, hubs, signing in, CI, and moving an existing project over step by step.
 - **[Feature overview](features.md):** what is supported for which target, and what is not yet.
 - **[Reference](README.md#reference):** `signweave.yaml`, the CLI, and how each part of a backend is mapped.
-- **The samples** under [`samples/frontends`](https://github.com/SignWeave/signweave/blob/main/samples/frontends/README.md): one small application per target against the same backend.
+- **The samples** under [`samples/frontends`](https://github.com/SignWeave/signweave/blob/main/samples/frontends/README.md): one small application per target against the same backend, and `auth-vue`, a Vue application that signs in against a second one.

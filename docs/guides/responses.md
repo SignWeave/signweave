@@ -41,7 +41,7 @@ The controller is under `[Authorize]`, so every operation also has a 401 arm tha
 
 ## What a method returns
 
-- **TypeScript, Vue, React:** every method returns a result that carries the status, also one with a single arm. It does not throw for a status. It throws only for a failure without a response, such as a network error or an abort. To get just the body, or an error, pass the call to `ok()` ([below](#the-value-or-an-error)).
+- **TypeScript, Vue, React:** every method returns a result that carries the status, also one with a single arm. It does not throw for a status. It throws for a failure without a response, such as a network error or an abort, and for a success body that breaks its declared shape: no body, invalid JSON, or a JSON `null` where none is allowed ([A response that may be null](../reference/responses.md#a-response-that-may-be-null)). To get just the body, or an error, pass the call to `ok()` ([below](#the-value-or-an-error)).
 - **.NET:** every method returns a result as well, also one with a single arm. It does not throw for a status. To get just the body, or an exception, call `EnsureSuccess()` on the task ([below](#the-value-or-an-exception)).
 
 The rule is in [What a REST method returns](../reference/responses.md#what-a-rest-method-returns). `Get` above has three arms: 200, 404, and 401 from `[Authorize]`.
@@ -73,7 +73,7 @@ export async function findNote(notes: NotesClient, id: number): Promise<Note | u
 
 - **`unexpected` comes first.** The catch-all arm has `status: number`, which overlaps every declared status. Once `result.unexpected` is ruled out, `result.status` narrows the union, and `result.body` has the type of that arm.
 - **The body of an error arm is optional** (`result.body?.title`). A proxy in front of the backend can answer the same status with plain text or nothing; the client then reports the status without a body instead of failing to parse it.
-- **The body of a 2xx arm is required.**
+- **The body of a 2xx arm is required** where the action declares its type. It is optional (`body?`) where nothing declares it ([A body nobody declares](../reference/responses.md#a-body-nobody-declares)) or where the action can answer the same status without one, as with `Results<Ok<Note>, Ok>`. It may be `null` where the action's return type may be. An arm that never has a body, such as a 204, has no `body`.
 
 An arm with a typed error body, here the validation errors of a 400:
 
@@ -140,7 +140,7 @@ export async function titleOrReason(notes: NotesClient, id: number): Promise<str
     try {
         return await noteTitle(notes, id);
     } catch (e) {
-        if (!isErrorOf<typeof notes.get>(e)) throw e;   // no response at all: the network, an abort
+        if (!isErrorOf<typeof notes.get>(e)) throw e;   // mostly no response: the network, an abort
         const response = e.response;                    // the arm that arrived
         if (response.unexpected) return `HTTP ${response.status}: ${response.body}`;
         if (response.status === 404) return response.body?.title ?? "Not found";   // ProblemDetails
@@ -149,7 +149,7 @@ export async function titleOrReason(notes: NotesClient, id: number): Promise<str
 }
 ```
 
-- **`isErrorOf` cannot see which call threw.** It only checks the error's class. Use it where one call can have thrown.
+- **`isErrorOf` cannot see which call threw.** It only checks that the error is an `ApiError`, of this client or of another generated one. Use it where one call can have thrown.
 - **`ApiError<ResponseOf<typeof notes.get>>`** is the same type, written out.
 - **A response a hook marked as handled** (`onUnauthorized` resolving to `handled`) is thrown all the same; its arm has `handled: true`, and `isHandled(e)` says so, for an error display that skips it ([Handled responses](../reference/http-adapter.md#handled-responses)).
 - The client entry point (`client.ts`, `use<Root>Client.ts`) exports `ok`, `expectStatus`, `isErrorOf`, `isHandled` and `ApiError` as well. The decision is [ADR 0040](../adr/0040-results-and-helpers-typescript.md).
@@ -199,7 +199,7 @@ public static async Task<Note?> FindNoteAsync(INotebookClient client, int id)
 ```
 
 - The nested records are named after the status: `Ok`, `Created`, `NoContent`, `BadRequest`, `Unauthorized`, `Forbidden`, `NotFound`, `Conflict` and so on ([the full list](../reference/responses.md#what-a-rest-method-returns)).
-- An arm with a body has it in `Value`. The body of an error arm is nullable, for the same reason as in TypeScript.
+- An arm with a body has it in `Value`. The body of an error arm is nullable, for the same reason as in TypeScript. An arm with several bodies that the client can tell apart has no `Value` but one member per body, named after its type ([An arm with several bodies](../reference/responses.md#an-arm-with-several-bodies)).
 
 As a `switch` expression, with the validation errors of the 400:
 
@@ -242,8 +242,8 @@ public static async Task<Note?> NoteOrNullAsync(INotebookClient client, int id)
 - **The catch-all arm always throws,** also with a 2xx status: nothing says what its body is.
 - **A success without a body** has an `EnsureSuccess()` that returns nothing.
 - **Several success arms with the same body** (a 200 and a 201 with a `Note`) share one `EnsureSuccess()`, which gives the body whichever arrived. Several without a body (200 and 204) share a `void EnsureSuccess()`.
-- **A result whose success arms differ** (another type or nullability, a typed body next to none) has no `EnsureSuccess()`, and neither has one without a success arm. Use a `switch` there. In a `switch`, `throw result.ToException()` throws the same exception for the arms you do not handle.
-- **A file is yours until `EnsureSuccess()` runs.** If you use a `switch` instead, dispose the `FileResponse` of every arm that has one, the error arms too.
+- **A result whose success arms differ** (another type or nullability, a typed body next to none) has no `EnsureSuccess()`. Neither has one whose success arm has [several bodies](../reference/responses.md#an-arm-with-several-bodies) that the client can tell apart, nor one without a success arm. Use a `switch` there. In a `switch`, `throw result.ToException()` throws the same exception for the arms you do not handle.
+- **A file that `EnsureSuccess()` returns is yours to dispose.** A file in an arm it throws for is disposed already. If you use a `switch` instead, dispose the `FileResponse` of every arm that has one, the error arms too.
 - **Coming from a client that returned the value?** Some old calls still compile but no longer throw: `await client.Rest.Notes.DeleteAsync(id);`, `var x = await …`, and `catch (HttpRequestException e) when (e.StatusCode == …)`. Add `.EnsureSuccess()` to each. [Calls that compile but act differently](../reference/responses.md#calls-that-compile-but-act-differently) lists them and shows how to find them.
 
 The details are in [Taking a result apart (.NET)](../reference/responses.md#taking-a-result-apart-net).
@@ -283,7 +283,7 @@ import { ApiError, isHandled } from "./generated/runtime/http-adapter";
 /** What the application shows for an error, whatever operation failed. */
 export function messagesOf(error: unknown): string[] {
     if (isHandled(error)) return [];                                                // a hook has dealt with it
-    if (!(error instanceof ApiError)) return ["The server could not be reached."];  // no response: the network, an abort
+    if (!(error instanceof ApiError)) return ["The server could not be reached."];  // mostly no response: the network, an abort
 
     const { status, problem, validationErrors } = error;
     const messages = Object.entries(validationErrors ?? {}).flatMap(([field, texts]) => texts.map((text) => `${field}: ${text}`));
@@ -309,6 +309,7 @@ public static IReadOnlyList<string> MessagesOf(HttpRequestException error)
 - **`validationErrors` / `ValidationErrors`** has the messages per field, with the keys as the server sent them. It is there only where `problem` is.
 - **Both are there for every arm,** a declared one and the catch-all arm, whatever type the operation declares for it.
 - **Anything else gives `undefined` (`null` in .NET):** an empty response, plain text, HTML from a proxy, JSON of another shape. Reading them never throws, so the display needs no guard of its own.
+- **An error that is no `ApiError`** is mostly a call without a response: the network, an abort. A success body that breaks its declared shape (missing, invalid JSON, or a JSON `null` where none is allowed) throws one too, a `SyntaxError` or a `TypeError`, although the server answered. In .NET it is a `JsonException` or an `InvalidOperationException`, which is no `HttpRequestException`, so a `catch` for `MessagesOf` does not get it.
 - **In .NET a result has them too,** so code that does not want an exception reads them from the result of any operation, with its `Status`, its `Headers` and `IsSuccess`:
 
   <!-- snippet: tests/SignWeave.Docs.Tests/Examples/dotnet/Responses.cs#any-result -->
@@ -430,4 +431,4 @@ public static async Task<NotesListResult> ListWithTimeoutAsync(INotebookClient c
 ## See also
 
 - [Responses](../reference/responses.md): where arms come from, error bodies, response annotations.
-- [Diagnostics](../diagnostics.md): `SW2001` and `SW2006` are the warnings for responses SignWeave could not read from an action.
+- [Diagnostics](../diagnostics.md): `SW2001`, `SW2006` and `SW2027` are the warnings for responses SignWeave could not read from an action.
