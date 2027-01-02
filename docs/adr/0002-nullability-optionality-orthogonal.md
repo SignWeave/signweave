@@ -56,3 +56,19 @@ Roslyn marks the type of `T? From` in `Range<DateOnly>` as annotated, although i
 - **A member inherited from a generic base** (`class IntRange : Range<int>`) is an `int` in the clients and no longer an `int?`. The server refuses a null there. A request may leave it out where it may leave out a member of the type itself: what model binding says about a member belongs to the record that has its field, which for a generic base, and for an excluded one, is the record of the derived type.
 - **The TypeScript type `Range<T>`** still has `T | null` for every `T`. What a client reads is right, and a null it sends in a JSON body for a value type is refused by the server. The .NET client has the same gap for a struct of the backend, which is a record class there.
 - **A `T?` with `[BindRequired]` or `[Required]`** in a query object or a form has no null of its own, as another member with the attribute: the client would leave the key out. The null of a type argument stays: `T Value` of a `Filter<int?>` is an `int?` in the client, which leaves the key out where the caller gives it a null.
+
+## Addendum (2027-01-02): a member without nullable annotations (#354)
+
+A body (#246) and the result of a hub method (#474) of code without nullable annotations may be null. A member of such code was not: `public string Text { get; set; }` was `string Text` in the .NET record and `text: string` in TypeScript, while the server wrote `"text":null` for every object nobody gave a text, and left the key out under `WhenWritingNull`. The compiler of the client then vouched for a value that was not there.
+
+**Decision:** `FieldShape.IsNullable` is true for a member of a reference type without annotations (`NullabilityAnalyzer.MayBeNull`), the rule for a body. An argument of a hub event of a receiver interface follows it as well, since the server sends it; the `typeof(string)` of a `[HubSendEvent]` carries no annotation, and stays as it is. What the server demands does not change:
+
+- **`IsRequired` stays as it is.** A request still asks for the member (ADR 0033): it costs a caller an argument and never a refused request. The caller may give a null, which the server accepts.
+- **A member with `[Required]`**, or with an attribute derived from it, is not nullable. In a positional record the attribute of the parameter counts: the framework refuses to run with one on the property. The server refuses a request with a null for it, and it is how such code says that a member always has a value.
+- **A member whose type is a type parameter** (`T Value`) is what its argument is, and one that a class inherits from a base closed over a reference (`Note : Base<string>`) is a `string` of this code. Elements, map values and type arguments stay as they are: code without annotations writes `List<string>` for a list of texts, and a null in every element would be asked about everywhere for a case that is rare.
+- **A parameter** of an action or a hub method stays as it is: it is only sent.
+- **Evidence for telling bodies apart** (ADR 0038) keeps counting such a member. The client looks for its key, which the server writes for a null as well.
+
+**The alternative,** the `?` in the .NET client only: TypeScript would have gone on to say `string` for a null that arrives, and the two clients would have disagreed about one member. A hint in the configuration to keep the old types was left out: a backend that means "never null" can say so with annotations or `[Required]`.
+
+**Breaking** for the clients of a backend without annotations, for every member of a reference type it sends. A backend with annotations gets the same client as before.

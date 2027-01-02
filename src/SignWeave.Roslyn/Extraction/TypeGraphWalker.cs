@@ -529,7 +529,7 @@ internal static class TypeGraphWalker
             .Select(d => d.Initializer?.Value)
             .FirstOrDefault(v => v is not null);
 
-        var isNullable = NullabilityAnalyzer.IsNullable(field);
+        var isNullable = NullabilityAnalyzer.MayBeNull(field);
         var typeRef = TypeRefBuilder.BuildJson(field.Type, registry);
         return new FieldShape
         {
@@ -691,7 +691,7 @@ internal static class TypeGraphWalker
             Type = typeRef,
             EnumWireFormat = enumFormat,
             NumberFormat = JsonNumberFormat.Of(prop, typeRef, deserialized, numbers),
-            IsNullable = NullabilityAnalyzer.IsNullable(prop),
+            IsNullable = NullabilityAnalyzer.MayBeNull(prop),
             IsRequired = NullabilityAnalyzer.IsRequired(prop, containingType),
             IsExplicitlyRequired = NullabilityAnalyzer.IsExplicitlyRequired(prop),
             IsReadByServer = access.IsRead,

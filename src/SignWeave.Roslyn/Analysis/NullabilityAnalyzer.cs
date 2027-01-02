@@ -34,6 +34,30 @@ internal static class NullabilityAnalyzer
         => type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T
             || (type.IsReferenceType && type.NullableAnnotation != NullableAnnotation.NotAnnotated);
 
+    /// <summary>
+    /// Whether the value of a member of a JSON type may be <c>null</c> (#354): that of a nullable
+    /// one, and that of a reference without annotations, by the rule for a body. Such a reference
+    /// with <c>[Required]</c> is never null: the server refuses a request with a null for it. A
+    /// member whose type is a type parameter says it with its type argument.
+    /// </summary>
+    public static bool MayBeNull(IPropertySymbol prop) => IsNullable(prop) || (IsUnannotatedReference(prop.Type) && !HasValidatedRequired(prop));
+
+    /// <summary><see cref="MayBeNull(IPropertySymbol)"/> for a field (ADR 0042).</summary>
+    public static bool MayBeNull(IFieldSymbol field) => IsNullable(field) || (IsUnannotatedReference(field.Type) && !HasValidatedRequired(field));
+
+    /// <summary>A reference type of code without nullable annotations; a type parameter is what its argument is.</summary>
+    public static bool IsUnannotatedReference(ITypeSymbol type)
+        => type is { IsReferenceType: true, NullableAnnotation: NullableAnnotation.None } and not ITypeParameterSymbol;
+
+    // The framework validates a positional record by the attributes of its parameters, and refuses
+    // to run with one on the property.
+    private static bool HasValidatedRequired(ISymbol member)
+        => Extraction.InheritedAttributes.Of(member)
+            .Concat(member is IPropertySymbol { ContainingType: { IsRecord: true } record } property
+                ? FindPositionalRecordParameter(property, record)?.GetAttributes() ?? []
+                : [])
+            .Any(a => Derives(a.AttributeClass, RequiredAttribute));
+
     /// <summary>True if the wire value of this field may be null (ADR 0042). Same rules as for properties.</summary>
     public static bool IsNullable(IFieldSymbol field) => IsNullable(field.Type);
 

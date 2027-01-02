@@ -1,6 +1,8 @@
+using Microsoft.CodeAnalysis;
 using SignWeave.Config;
 using SignWeave.Core.Diagnostics;
 using SignWeave.Core.IR;
+using SignWeave.Roslyn.Analysis;
 using SignWeave.WireNaming;
 
 namespace SignWeave.Roslyn.Extraction;
@@ -51,7 +53,7 @@ internal static class BodyForms
     public static Model Apply(Model model, TypeRegistry registry, DerivedTypes derived, List<SignWeaveDiagnostic> warnings, ProblemDiscriminatorConfig? discriminator = null)
     {
         // A type without a symbol is not known well enough to be closed.
-        var analysis = new Analysis(model, registry.ProblemJson, registry.ValidationErrorsMissing, registry.ProblemMembersMissing, id => registry.SymbolFor(new TypeId(id)) is { } symbol ? derived.WhyOpen(symbol) : $"{id} is not known");
+        var analysis = new Analysis(model, registry.ProblemJson, registry.ValidationErrorsMissing, registry.ProblemMembersMissing, (record, field) => IsUnannotated(registry, record, field), id => registry.SymbolFor(new TypeId(id)) is { } symbol ? derived.WhyOpen(symbol) : $"{id} is not known");
         var untold = new List<(string Label, int Status)>();
         var rest = new List<RestResource>();
         foreach (var resource in model.Rest)
@@ -218,12 +220,29 @@ internal static class BodyForms
         _ => type.ToString() ?? "?",
     };
 
+    /// <summary>Whether the member of the record or of a base of it is a reference without nullable annotations.</summary>
+    private static bool IsUnannotated(TypeRegistry registry, RecordType record, FieldShape field)
+    {
+        for (var type = registry.SymbolFor(record.Id) as INamedTypeSymbol; type is not null; type = type.BaseType)
+        {
+            foreach (var member in type.GetMembers(field.Name))
+            {
+                if (member is IPropertySymbol property)
+                    return NullabilityAnalyzer.IsUnannotatedReference(property.Type);
+                if (member is IFieldSymbol declared)
+                    return NullabilityAnalyzer.IsUnannotatedReference(declared.Type);
+            }
+        }
+        return false;
+    }
+
     /// <param name="model">The model, whose types the tests read.</param>
     /// <param name="problemJson">The bodies the framework writes as <c>application/problem+json</c>.</param>
     /// <param name="errorsMissing">The validation problems whose answer may arrive without <c>errors</c> (<see cref="TypeRegistry.ValidationErrorsMissing"/>).</param>
     /// <param name="membersMissing">The problems of the backend's own whose answer may arrive without their own members (<see cref="TypeRegistry.ProblemMembersMissing"/>).</param>
+    /// <param name="unannotated">Whether the code of the record's field says nothing about null (#354).</param>
     /// <param name="whyOpen">Why an instance of another type may stand for the type of this id; null where none can (<see cref="DerivedTypes.WhyOpen"/>).</param>
-    private sealed class Analysis(Model model, IReadOnlySet<TypeRef> problemJson, IReadOnlySet<TypeRef> errorsMissing, IReadOnlySet<TypeRef> membersMissing, Func<string, string?> whyOpen)
+    private sealed class Analysis(Model model, IReadOnlySet<TypeRef> problemJson, IReadOnlySet<TypeRef> errorsMissing, IReadOnlySet<TypeRef> membersMissing, Func<RecordType, FieldShape, bool> unannotated, Func<string, string?> whyOpen)
     {
         private readonly Dictionary<string, TypeDefinition> _types = model.Types.ToDictionary(t => t.Id.Value, StringComparer.Ordinal);
 
@@ -390,7 +409,9 @@ internal static class BodyForms
 
         /// <summary>
         /// The fields whose key the server always writes, and never as null, for the body
-        /// <paramref name="form"/> of an arm. The <c>errors</c> of a validation problem, its own
+        /// <paramref name="form"/> of an arm. A reference without nullable annotations counts as
+        /// well, although it may be null (#354): its key is there all the same, and the client
+        /// looks for nothing else. The <c>errors</c> of a validation problem, its own
         /// subclasses included, count where the type has them optional (#343, #345) but this
         /// answer is written with them: everywhere but in an arm whose answer may lack them
         /// (<see cref="TypeRegistry.ValidationErrorsMissing"/>). Likewise the members of a problem
@@ -402,7 +423,7 @@ internal static class BodyForms
         {
             var errorsWritten = IsValidationProblem(record) && !errorsMissing.Contains(form);
             var membersWritten = !membersMissing.Contains(form);
-            return AllFields(record).Where(f => f.IsWrittenByServer && !f.IsNullable
+            return AllFields(record).Where(f => f.IsWrittenByServer && (!f.IsNullable || unannotated(record, f))
                 && (!f.MayBeOmittedByServer
                     || (errorsWritten && f.WireName == "errors" && f.Type is MapTypeRef)
                     || (membersWritten && f.MayBeDroppedByServer)));
