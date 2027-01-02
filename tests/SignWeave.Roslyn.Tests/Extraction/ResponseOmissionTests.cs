@@ -147,9 +147,8 @@ public sealed class ResponseOmissionTests
         Assert.Equal(["Name", "Next"], Omittable(Types, "o.JsonSerializerOptions.DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull;"));
         Assert.Equal(["Name", "Next", "Number"], Omittable(Types, "o.JsonSerializerOptions.DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingDefault;"));
 
-        // How its nullability is typed is not touched.
-        var model = Extract(Types, "o.JsonSerializerOptions.DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull;");
-        Assert.False(Field(model, "Test.Subject", "Name").IsNullable);
+        // It may be null wherever the server writes it (#354).
+        Assert.True(Field(Extract(Types), "Test.Subject", "Name").IsNullable);
     }
 
     [Fact]

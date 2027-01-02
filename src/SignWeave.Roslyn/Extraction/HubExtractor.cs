@@ -517,7 +517,8 @@ internal static class HubExtractor
             {
                 Name = param.Name,
                 Type = isStream ? new PrimitiveRef(PrimitiveKind.Object) : TypeRefBuilder.BuildJson(param.Type, registry),
-                IsNullable = NullabilityAnalyzer.IsNullable(param),
+                // What the server sends with an event may be null where its code says nothing (#354).
+                IsNullable = forceVoidReturn ? NullabilityAnalyzer.MayBeNull(param.Type) : NullabilityAnalyzer.IsNullable(param),
                 IsRequired = NullabilityAnalyzer.IsRequired(param),
             });
         }

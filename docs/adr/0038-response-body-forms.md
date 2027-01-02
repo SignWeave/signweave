@@ -123,3 +123,7 @@ An arm whose bodies are exactly the framework's `ProblemDetails` and one validat
 **Not covered:** a discriminator of `[JsonPolymorphic]` on a type of the backend as general evidence. It cannot be put on the framework's types, polymorphism options for `ProblemDetails` are not applied to model validation's answer, and for the backend's own types it is a question of its own, for a separate issue.
 
 **Consequences:** breaking: arms that were `ProblemDetails` alone because ADR 0035 kept them as declared are the union in TypeScript; arms of the pair that were `JsonElement?` in .NET are `ProblemDetails?`; their `SW2004` baseline entries become stale; `SW2038` is new. The contract modifier the responses reference shows is reported as `SW1004`, once per JSON options, since modifiers are not read.
+
+## Addendum (2027-01-02): a member without nullable annotations is evidence (#354)
+
+Since #354 a reference without nullable annotations may be null in the model ([ADR 0002](0002-nullability-optionality-orthogonal.md)). It still counts for the third evidence, as it did when the model took it for never null: the test looks for the key, which the server writes for a null as well, unless an ignore condition leaves it out. Without this, every backend without annotations would have lost the kinds of its responses. A member that its code marks as nullable is no evidence, as before.

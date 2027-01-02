@@ -614,7 +614,8 @@ internal static class QueryObjects
             var hasSetter = parameter is not null || property.SetMethod is { DeclaredAccessibility: Accessibility.Public };
             var key = keyPrefix + (ExplicitName(bound, inForm) ?? property.Name);
             var typeRef = TypeRefBuilder.Build(property.Type, registry);
-            var nullable = NullabilityAnalyzer.IsNullable(property);
+            // As the member of the client's type, which the value is read from (#354).
+            var nullable = NullabilityAnalyzer.MayBeNull(property);
 
             // Explicitly required: the request has to carry the key. A null is not sent, so
             // a value or a collection that must be sent has no null in the client (#242).
@@ -630,7 +631,7 @@ internal static class QueryObjects
                         continue;
                     // The record is asked, not this use: that of a generic type has one member
                     // `T?` for every argument, a value type or not (#477).
-                    if (NullabilityAnalyzer.IsNullable(InRecord(declaration, type, key.Record, registry)))
+                    if (NullabilityAnalyzer.MayBeNull(InRecord(declaration, type, key.Record, registry)))
                         registry.BoundNotNull.Add(key);
                 }
                 // The null of a type argument stays: `T Value` of a Filter<int?> is an int? in the

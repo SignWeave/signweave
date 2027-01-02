@@ -28,6 +28,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `dotnet`: the parameter of the derived record has the default and the demand of its own class in a JSON body too: `int Size = 100` for an override with `= 100`, where it was the base's `= 20` and was sent; no default for an override with `[Required]`.
   - Where two generic classes of one chain declare the member, the client has that of the derived one: `new T[]? Value` of `ManyOf<T> : OneOf<T>`, and not `T? Value`.
   - **To adapt:** the compiler shows the places.
+- A member of a reference type may be null where the backend's code has no nullable annotations (#354, [ADR 0002](docs/adr/0002-nullability-optionality-orthogonal.md), [Optional fields](docs/reference/request-and-response-shapes.md#optional-fields)). `public string Text { get; set; }` is `text: string | null` in TypeScript and `string? Text` in .NET. Both said `string`, while the server writes null for a text nobody set. An argument of a hub event follows the same rule. What a request needs does not change.
+  - **Who is affected:** a client of a backend, or of a referenced project, without `<Nullable>enable</Nullable>`. A project with annotations gets the client it had.
+  - **To adapt:** the compiler shows the places that use such a member without a check. To keep a member without the null, put `[Required]` on it, or turn annotations on for its file (`#nullable enable`).
 
 ### Fixed
 - Loading the backend no longer waits forever (#453). When the process that loads the project says nothing for 10 minutes, the run stops it and fails with the new error `SW9011`, which names the last step it finished. Every finished step starts the time again. `SIGNWEAVE_LOAD_TIMEOUT` sets another number of seconds, `0` no limit ([Command line](docs/reference/cli-and-msbuild.md)).
