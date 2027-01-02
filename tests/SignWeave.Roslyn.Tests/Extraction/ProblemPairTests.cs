@@ -35,6 +35,7 @@ public sealed class ProblemPairTests
             public sealed record Signal(int Id, string Name);
             public sealed record SignalDraft(string Name);
             public sealed record Denial(string Reason);
+            public sealed record Fault(string? Title, string? Detail);
 
             public static class SignalConventions
             {
@@ -69,10 +70,10 @@ public sealed class ProblemPairTests
         });
     }
 
-    /// <summary>The 400 arm of an operation, e.g. <c>ProblemDetails|ValidationProblemDetails?</c>, with its forms where it has them.</summary>
-    private static string Arm(ExtractionResult result, string operation = "Create")
+    /// <summary>The 400 arm of an operation, or that of another status, e.g. <c>ProblemDetails|ValidationProblemDetails?</c>, with its forms where it has them.</summary>
+    private static string Arm(ExtractionResult result, string operation = "Create", int status = 400)
     {
-        var arm = result.Model.Rest.Single().Operations.Single(o => o.Name == operation).Responses.Single(r => r.StatusCode == 400);
+        var arm = result.Model.Rest.Single().Operations.Single(o => o.Name == operation).Responses.Single(r => r.StatusCode == status);
         return string.Join("|", arm.BodyTypes.Select(Name)) + (arm.IsBodyOptional ? "?" : "")
             + (arm.Forms is null ? "" : " by " + string.Join(", ", arm.Forms.Select(f => Name(f.Type) + ":" + f.Test switch
             {
@@ -134,6 +135,27 @@ public sealed class ProblemPairTests
 
         Assert.True(arm == Arm(result), $"{source}: {Arm(result)}");
         Assert.True(codes == Codes(result), $"{source}: {Codes(result)}");
+    }
+
+    /// <summary>
+    /// The framework's problem for a status without a type, declared twice: by a global filter
+    /// and on the action. The two are one body, of which the same is known as of one: that
+    /// nothing tells it from the validation problem, and its content type.
+    /// </summary>
+    [Theory]
+    [InlineData(400, "", "ProducesResponseType(400)")]
+    [InlineData(404, "ProducesResponseType<Fault>(404)", "ProducesResponseType<Fault>(404), ProducesResponseType(404)")]
+    public void A_Status_Declared_Twice_Without_A_Type_Is_The_Same_As_Once(int status, string once, string twice)
+    {
+        ExtractionResult WithGlobalFilter(string attributes) => Extract(
+            $"[HttpPost{(attributes.Length == 0 ? "" : ", " + attributes)}] public ActionResult<Signal> Create(SignalDraft draft) => default!;",
+            $"services.AddControllers(o => o.Filters.Add(new ProducesResponseTypeAttribute({status})));");
+        var single = WithGlobalFilter(once);
+        var doubled = WithGlobalFilter(twice);
+
+        Assert.Equal(Arm(single, status: status), Arm(doubled, status: status));
+        Assert.Equal("", Codes(single));
+        Assert.Equal("", Codes(doubled));
     }
 
     [Fact]

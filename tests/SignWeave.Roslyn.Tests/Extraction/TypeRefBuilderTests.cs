@@ -175,6 +175,23 @@ public sealed class TypeRefBuilderTests
         Assert.Equal("T", tp.Name);
     }
 
+    /// <summary>#320: a type argument that may be null is listed by its position.</summary>
+    [Theory]
+    [InlineData("Other.Pair<int, string>", new int[0])]
+    [InlineData("Other.Pair<int?, string>", new[] { 0 })]
+    [InlineData("Other.Pair<int, string?>", new[] { 1 })]
+    [InlineData("Other.Pair<int?, string?>", new[] { 0, 1 })]
+    public void Maps_The_Nullability_Of_Type_Arguments(string type, int[] nullable)
+    {
+        var (typeRef, _) = ResolveTypeAndRegistry(
+            propertyDecl: $"{type} Value",
+            extraSource: "namespace Other; public sealed record Pair<A, B>(A First, B Second);");
+
+        var named = Assert.IsType<NamedTypeRef>(typeRef);
+        Assert.Equal(nullable, named.NullableArguments);
+        Assert.Equal([new PrimitiveRef(PrimitiveKind.Int32), new PrimitiveRef(PrimitiveKind.String)], named.TypeArguments);
+    }
+
     [Fact]
     public void Caches_Same_Open_Generic_Across_Different_Use_Sites()
     {

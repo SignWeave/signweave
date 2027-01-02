@@ -22,8 +22,10 @@ namespace SignWeave.Roslyn.Extraction;
 ///   nullability and the same optionality on the wire (<see cref="FieldShape.MayBeOmittedByServer"/>);
 ///   neither polymorphic (no union, no base that is one), neither with extension data; a base's
 ///   members count as the record's own. A generic record is one form with another use of the same
-///   definition whose type arguments are one form each; two different generic definitions are not
-///   compared.</item>
+///   definition whose type arguments are one form each, whether they may be null or not: it is
+///   one type for the server, and <see cref="ResponseMerger.WithNullsOf"/> keeps the null
+///   (#320). In a member of two records they must be alike in that too. Two different generic
+///   definitions are not compared.</item>
 ///   <item>Two enums are one form when they have the same wire format and the same members on
 ///   the wire.</item>
 ///   <item>Nothing else is, except the same reference.</item>
@@ -36,9 +38,11 @@ internal static class WireForms
     /// <param name="definitionFor">The model's definition of a type id, or null.</param>
     /// <param name="naming">The property naming policy of the surface, which names a member without an explicit wire name.</param>
     public static bool Same(TypeRef a, TypeRef b, Func<TypeId, TypeDefinition?> definitionFor, NamingConvention naming)
-        => Same(a, b, definitionFor, naming, []);
+        => Same(a, b, definitionFor, naming, [], isMember: false);
 
-    private static bool Same(TypeRef a, TypeRef b, Func<TypeId, TypeDefinition?> definitionFor, NamingConvention naming, HashSet<(string, string)> assumed)
+    // isMember: the two are of members of two records. Which of their type arguments may be null
+    // counts there, since only the null of a body itself is kept by the merge.
+    private static bool Same(TypeRef a, TypeRef b, Func<TypeId, TypeDefinition?> definitionFor, NamingConvention naming, HashSet<(string, string)> assumed, bool isMember)
     {
         if (a == b)
             return true;
@@ -49,15 +53,15 @@ internal static class WireForms
             case (ArrayTypeRef or ListTypeRef, ArrayTypeRef or ListTypeRef):
                 var (ea, na) = Element(a);
                 var (eb, nb) = Element(b);
-                return na == nb && Same(ea, eb, definitionFor, naming, assumed);
+                return na == nb && Same(ea, eb, definitionFor, naming, assumed, isMember);
             case (MapTypeRef ma, MapTypeRef mb):
                 return ma.ValueNullable == mb.ValueNullable
-                    && Same(ma.Key, mb.Key, definitionFor, naming, assumed)
-                    && Same(ma.Value, mb.Value, definitionFor, naming, assumed);
+                    && Same(ma.Key, mb.Key, definitionFor, naming, assumed, isMember)
+                    && Same(ma.Value, mb.Value, definitionFor, naming, assumed, isMember);
             case (TypeParameterRef ta, TypeParameterRef tb):
                 return ta.Name == tb.Name;
             case (NamedTypeRef ra, NamedTypeRef rb):
-                return SameNamed(ra, rb, definitionFor, naming, assumed);
+                return SameNamed(ra, rb, definitionFor, naming, assumed, isMember);
             default:
                 return false;
         }
@@ -70,12 +74,13 @@ internal static class WireForms
         _ => throw new ArgumentException("No sequence.", nameof(sequence)),
     };
 
-    private static bool SameNamed(NamedTypeRef a, NamedTypeRef b, Func<TypeId, TypeDefinition?> definitionFor, NamingConvention naming, HashSet<(string, string)> assumed)
+    private static bool SameNamed(NamedTypeRef a, NamedTypeRef b, Func<TypeId, TypeDefinition?> definitionFor, NamingConvention naming, HashSet<(string, string)> assumed, bool isMember)
     {
         if (a.Target == b.Target)
         {
             return a.TypeArguments.Count == b.TypeArguments.Count
-                && a.TypeArguments.Zip(b.TypeArguments).All(p => Same(p.First, p.Second, definitionFor, naming, assumed));
+                && (!isMember || a.NullableArguments.SequenceEqual(b.NullableArguments))
+                && a.TypeArguments.Zip(b.TypeArguments).All(p => Same(p.First, p.Second, definitionFor, naming, assumed, isMember));
         }
         // Different generic definitions are not compared: their members are typed by parameters.
         if (a.TypeArguments.Count > 0 || b.TypeArguments.Count > 0)
@@ -129,7 +134,7 @@ internal static class WireForms
                 || field.MayBeOmittedByServer != other.MayBeOmittedByServer
                 || field.MayBeDroppedByServer != other.MayBeDroppedByServer
                 || EnumFormat(field, definitionFor) != EnumFormat(other, definitionFor)
-                || !Same(field.Type, other.Type, definitionFor, naming, assumed))
+                || !Same(field.Type, other.Type, definitionFor, naming, assumed, isMember: true))
             {
                 return false;
             }

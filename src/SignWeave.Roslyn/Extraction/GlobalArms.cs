@@ -177,13 +177,7 @@ internal static class GlobalArms
         if (own.BodyTypes.Count == 0)
             return own with { BodyTypes = global.BodyTypes, IsBodyOptional = true, ContentType = global.ContentType };
 
-        var added = global.BodyTypes
-            .Where(body => own.BodyTypes.All(o => ResponseMerger.Key(o) != ResponseMerger.Key(body)))
-            .ToList();
-        if (added.Count == 0)
-            return own;
-
-        return own with { BodyTypes = [.. own.BodyTypes, .. added] };
+        return own with { BodyTypes = ResponseMerger.Distinct(own.BodyTypes.Concat(global.BodyTypes)) };
     }
 
     /// <summary>

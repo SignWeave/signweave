@@ -1507,7 +1507,8 @@ internal static class RestExtractor
     ///   annotation says it.</item>
     ///   <item>A body that is one form on the wire with a body of the annotation
     ///   (<see cref="WireForms"/>: a collection of another shape, a structurally identical type) is
-    ///   that body: the annotation's type names it.</item>
+    ///   that body: the annotation's type names it. What is left of it is a null of its type
+    ///   arguments that the annotation does not have (#320), for the merge by status.</item>
     ///   <item>An arm without a body stays, and makes the annotation's body optional: the server
     ///   answers without one as well.</item>
     /// </list>
@@ -1517,10 +1518,14 @@ internal static class RestExtractor
         if (declared.BodyTypes.Count == 0)
             return declared;
         var annotated = annotatedArms.Where(a => a.StatusCode == declared.StatusCode).SelectMany(a => a.BodyTypes).ToList();
-        var left = declared.BodyTypes
-            .Where(body => !IsAnyType(body))
-            .Where(body => !annotated.Any(a => WireForms.Same(body, a, registry.DefinitionFor, registry.RestPropertyNaming)))
-            .ToList();
+        var left = new List<TypeRef>();
+        foreach (var body in declared.BodyTypes.Where(body => !IsAnyType(body)))
+        {
+            if (annotated.FirstOrDefault(a => WireForms.Same(body, a, registry.DefinitionFor, registry.RestPropertyNaming)) is not { } same)
+                left.Add(body);
+            else if (ResponseMerger.WithNullsOf(same, body, out var added) is var merged && added)
+                left.Add(merged);
+        }
         return left.Count == 0 ? null : declared with { BodyTypes = left };
     }
 

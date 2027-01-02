@@ -126,6 +126,27 @@ public sealed class TypeGraphWalkerTests
         Assert.Equal("T", page.TypeParameters[0].Name);
     }
 
+    /// <summary>#320: whether the parameter stands for value types only decides what its <c>T?</c> is.</summary>
+    [Theory]
+    [InlineData("", false)]
+    [InlineData("where T : notnull", false)]
+    [InlineData("where T : class", false)]
+    [InlineData("where T : struct", true)]
+    [InlineData("where T : unmanaged", true)]
+    [InlineData("where T : struct, System.Enum", true)]
+    public void A_Type_Parameter_Says_Whether_It_Stands_For_Value_Types_Only(string constraint, bool isValueType)
+    {
+        var (_, types) = WalkSource($$"""
+            namespace Test;
+
+            public class Box<T> {{constraint}} { public T Value { get; set; } = default!; }
+            public class Holder<T> {{constraint}} { public Box<T>? P { get; set; } }
+            """);
+
+        Assert.All(types.OfType<RecordType>(), r => Assert.Equal(isValueType, Assert.Single(r.TypeParameters).IsValueType));
+        Assert.Contains(types, t => t.Name == "Box");
+    }
+
     [Fact]
     public void Skips_External_Assembly_Types()
     {

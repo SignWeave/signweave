@@ -2,8 +2,9 @@ namespace SignWeave.Core.IR;
 
 /// <summary>
 /// Reference to a type at a use-site (field, parameter, return).
-/// Does not carry nullability — nullability lives on <see cref="FieldShape"/>,
-/// <see cref="HubParameter"/>, <see cref="RestParameter"/>, and siblings.
+/// Does not say whether it may itself be null — that lives on <see cref="FieldShape"/>,
+/// <see cref="HubParameter"/>, <see cref="RestParameter"/>, and siblings, and for what it is made
+/// of (elements, map values, type arguments) on the reference around it.
 /// </summary>
 public abstract record TypeRef;
 
@@ -13,6 +14,12 @@ public sealed record NamedTypeRef : TypeRef
     public required TypeId Target { get; init; }
 
     public IReadOnlyList<TypeRef> TypeArguments { get; init; } = [];
+
+    /// <summary>
+    /// The positions of the <see cref="TypeArguments"/> that may be null (<c>Box&lt;int?&gt;</c>,
+    /// <c>Box&lt;string?&gt;</c>), in ascending order (#320). Empty where none may.
+    /// </summary>
+    public IReadOnlyList<int> NullableArguments { get; init; } = [];
 }
 
 /// <summary>Reference to a primitive type.</summary>

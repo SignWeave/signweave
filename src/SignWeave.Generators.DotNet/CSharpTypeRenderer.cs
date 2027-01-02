@@ -79,7 +79,7 @@ internal static class CSharpTypeRenderer
         var baseName = typeNames.Resolve(named.Target);
         if (named.TypeArguments.Count == 0)
             return baseName;
-        var args = string.Join(", ", named.TypeArguments.Select(a => Render(a, typeNames, ownedTypes)));
+        var args = string.Join(", ", named.TypeArguments.Select((a, i) => Render(a, typeNames, ownedTypes) + (named.NullableArguments.Contains(i) ? "?" : "")));
         return $"{baseName}<{args}>";
     }
 

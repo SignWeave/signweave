@@ -81,7 +81,7 @@ internal static class TypeRenderer
         if (named.TypeArguments.Count == 0)
             return baseName;
 
-        var args = string.Join(", ", named.TypeArguments.Select(a => Render(a, typeNames, ownedTypes, direction, numbers)));
+        var args = string.Join(", ", named.TypeArguments.Select((a, i) => Render(a, typeNames, ownedTypes, direction, numbers) + (named.NullableArguments.Contains(i) ? " | null" : "")));
         return $"{baseName}<{args}>";
     }
 
