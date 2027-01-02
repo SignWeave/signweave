@@ -234,7 +234,7 @@ internal static class QueryObjects
             {
                 Key = FlatTypeRef(key, registry, depth + 1),
                 Value = FlatTypeRef(value, registry, depth + 1),
-                ValueNullable = value.NullableAnnotation == NullableAnnotation.Annotated,
+                ValueNullable = NullabilityAnalyzer.IsNullable(value),
             };
         }
 
@@ -245,7 +245,7 @@ internal static class QueryObjects
             return new ListTypeRef
             {
                 Element = FlatTypeRef(item, registry, depth + 1),
-                ElementNullable = item.NullableAnnotation == NullableAnnotation.Annotated,
+                ElementNullable = NullabilityAnalyzer.IsNullable(item),
                 Shape = Implements(type, "System.Collections.Generic.ISet<T>") ? CollectionShape.Set : CollectionShape.List,
             };
         }
@@ -539,7 +539,7 @@ internal static class QueryObjects
             if (member is IFieldSymbol { IsStatic: false, IsConst: false, IsImplicitlyDeclared: false }
                 or IPropertySymbol { IsStatic: false, IsIndexer: false, DeclaredAccessibility: not Accessibility.Public })
             {
-                registry.NeverBound.Add((registry.GetOrCreateId(member.ContainingType).Value, member.Name));
+                registry.NeverBound.UnionWith(FieldsOf(type, member, registry).Select(f => f.Key));
             }
         }
 
@@ -558,10 +558,15 @@ internal static class QueryObjects
             ISymbol bound = parameter is null ? property : parameter;
             // [BindRequired] and [BindNever], on the member or on the class of the object (#242).
             var behavior = BindingBehaviors.Of(bound, type);
-            var declared = (registry.GetOrCreateId(property.ContainingType).Value, property.Name);
+            // What the attributes say holds for every record that has the member, each by what its
+            // own property says; what its type says holds for all of them.
+            var held = FieldsOf(type, property, registry);
+            var keys = held.Select(h => h.Key).ToList();
+            BindingBehavior BehaviorOf(IPropertySymbol declaration)
+                => SymbolEqualityComparer.Default.Equals(declaration, property) ? behavior : BindingBehaviors.Of(declaration, declaration.ContainingType);
             if (behavior == BindingBehavior.Never)
             {
-                registry.NeverBound.Add(declared);
+                registry.NeverBound.UnionWith(held.Where(h => BehaviorOf(h.Property) == BindingBehavior.Never).Select(h => h.Key));
                 continue;
             }
 
@@ -576,7 +581,7 @@ internal static class QueryObjects
                 // A member the client does not send is no part of the request shape of a type
                 // that is only bound, as a struct member is not (#276): the client's type does not
                 // ask for what it cannot send (#294).
-                registry.NeverBound.Add(declared);
+                registry.NeverBound.UnionWith(keys);
                 if (inClient)
                     omitted.Add(new OmittedQueryMember(memberPath, reason, advice));
             }
@@ -623,14 +628,28 @@ internal static class QueryObjects
             {
                 if (!inClient)
                     return;
-                if (behavior == BindingBehavior.Required)
-                    registry.BindingRequired.Add(declared);
-                if (nullable && (behavior == BindingBehavior.Required || NullabilityAnalyzer.HasRequiredAttribute(property)))
+                foreach (var (declaration, key) in held)
                 {
-                    registry.BoundNotNull.Add(declared);
-                    nullable = false;
+                    if (BehaviorOf(declaration) == BindingBehavior.Required)
+                        registry.BindingRequired.Add(key);
+                    else if (!NullabilityAnalyzer.HasRequiredAttribute(declaration))
+                        continue;
+                    // The record is asked, not this use: that of a generic type has one member
+                    // `T?` for every argument, a value type or not (#477).
+                    if (NullabilityAnalyzer.IsNullable(InRecord(declaration, type, key.Record, registry)))
+                        registry.BoundNotNull.Add(key);
                 }
+                // The null of a type argument stays: `T Value` of a Filter<int?> is an int? in the
+                // client. One that is null is left out, as any.
+                if (behavior == BindingBehavior.Required || NullabilityAnalyzer.HasRequiredAttribute(property))
+                    nullable = nullable && IsNullableArgument(InRecord(property, type, keys[0].Record, registry), type);
             }
+
+            // The records whose member the server refuses a request without.
+            IEnumerable<(string Record, string Field)> Demanded()
+                => held.Where(h => NullabilityAnalyzer.IsRefusedWithoutKey(
+                        h.Property, type, SymbolEqualityComparer.Default.Equals(h.Property, property) ? parameter : null, BehaviorOf(h.Property) == BindingBehavior.Required))
+                    .Select(h => h.Key);
 
             if (HoldsParsedCollection(property.Type, registry) && (IsParsedText(property.Type) || WhyNotSent(property.Type, registry, inForm) is null))
             {
@@ -651,8 +670,8 @@ internal static class QueryObjects
                 Require();
                 // A value the binder leaves at its default without the key (#262), also a
                 // parameter of a record's constructor without a default.
-                if (inClient && FormFields.LeftAtDefault(property, behavior))
-                    registry.BoundDefault.Add(declared);
+                if (inClient)
+                    registry.BoundDefault.UnionWith(held.Where(h => FormFields.LeftAtDefault(h.Property, BehaviorOf(h.Property))).Select(h => h.Key));
                 if (inClient)
                     members.Add(new RestQueryMember { Field = property.Name, Key = key, Type = typeRef, IsNullable = nullable });
             }
@@ -691,13 +710,12 @@ internal static class QueryObjects
                 Require();
                 if (inClient)
                 {
-                    registry.SentAsText.Add(declared);
-                    if (NullabilityAnalyzer.IsRefusedWithoutKey(property, type, parameter, behavior == BindingBehavior.Required))
-                        registry.TextDemanded.Add(declared);
+                    registry.SentAsText.UnionWith(keys);
+                    registry.TextDemanded.UnionWith(Demanded());
                     // A type whose converter only a base class declares was sent member by member
                     // before, as an object: the member keeps its place in the client's type.
                     if (ObjectType(property.Type, registry) is not null)
-                        registry.TextInPlace.Add(declared);
+                        registry.TextInPlace.UnionWith(keys);
                     members.Add(new RestQueryMember { Field = property.Name, Key = key, Type = new PrimitiveRef(PrimitiveKind.String), IsNullable = nullable });
                 }
             }
@@ -713,9 +731,8 @@ internal static class QueryObjects
                 if (inClient)
                 {
                     var refused = NullabilityAnalyzer.IsRefusedWithoutKey(property, type, parameter, behavior == BindingBehavior.Required);
-                    registry.SentAsText.Add(declared);
-                    if (refused)
-                        registry.TextDemanded.Add(declared);
+                    registry.SentAsText.UnionWith(keys);
+                    registry.TextDemanded.UnionWith(Demanded());
                     members.Add(new RestQueryMember
                     {
                         Field = property.Name,
@@ -769,9 +786,8 @@ internal static class QueryObjects
                 var parsedText = HasParsedText(property.Type, registry);
                 if (inClient && parsedText)
                 {
-                    registry.SentAsText.Add(declared);
-                    if (NullabilityAnalyzer.IsRefusedWithoutKey(property, type, parameter, behavior == BindingBehavior.Required))
-                        registry.TextDemanded.Add(declared);
+                    registry.SentAsText.UnionWith(keys);
+                    registry.TextDemanded.UnionWith(Demanded());
                 }
                 if (inClient)
                 {
@@ -814,14 +830,14 @@ internal static class QueryObjects
                 if (nestedMembers.Count == 0)
                 {
                     // Nothing of it is sent, so the client's type does not ask for it (#294).
-                    registry.NeverBound.Add(declared);
+                    registry.NeverBound.UnionWith(keys);
                     continue;
                 }
 
                 // An object its initializer creates, which the server refuses without a key it
                 // demands inside (#294, NestedMemberBindingTests): the member is required.
-                if (inClient && DemandsKeys(property, nested, around))
-                    registry.KeyDemanded.Add(declared);
+                if (inClient)
+                    registry.KeyDemanded.UnionWith(held.Where(h => DemandsKeys(h.Property, nested, around)).Select(h => h.Key));
                 if (inClient)
                     members.Add(new RestQueryMember { Field = property.Name, Key = key, Type = typeRef, IsNullable = nullable, Members = nestedMembers });
             }
@@ -993,6 +1009,52 @@ internal static class QueryObjects
         }
         return names;
     }
+
+    /// <summary>
+    /// The records that have the field of a member of <paramref name="type"/>, the nearest first,
+    /// each with the property its field is for. That is one: the record's own or that of a base. A
+    /// generic or an excluded base is no record of the model; the record below it has its members
+    /// (#477). A member a derived class overrides, or one its record redeclares (ADR 0033), is a
+    /// field of both, and the .NET client has that of the base.
+    /// </summary>
+    private static List<(TMember Property, (string Record, string Field) Key)> FieldsOf<TMember>(INamedTypeSymbol type, TMember member, TypeRegistry registry)
+        where TMember : class, ISymbol
+    {
+        var fields = new List<(TMember Property, (string Record, string Field) Key)>();
+        RecordType? record = registry.DefinitionFor(registry.GetOrCreateId(type)) as RecordType;
+        var declaration = member;
+        for (var level = type; level is not null && declaration is not null && record is not null; level = level.BaseType)
+        {
+            // The record of this class, or still that of the one below it.
+            if (record.BaseType is { } below && registry.SymbolFor(below) is { } baseSymbol && SymbolEqualityComparer.Default.Equals(baseSymbol, level.OriginalDefinition))
+                record = registry.DefinitionFor(below) as RecordType;
+            if (record is not null && record.Fields.Any(f => f.Name == member.Name) && !fields.Any(f => f.Key.Record == record.Id.Value))
+                fields.Add((declaration, (record.Id.Value, member.Name)));
+            if (SymbolEqualityComparer.Default.Equals(declaration.ContainingType.OriginalDefinition, level.OriginalDefinition))
+                declaration = (declaration as IPropertySymbol)?.OverriddenProperty as TMember;
+        }
+        return fields.Count > 0 ? fields : [(member, (registry.GetOrCreateId(type).Value, member.Name))];
+    }
+
+    /// <summary>
+    /// The property as the record has it: with the type parameters of a generic record, and with
+    /// the arguments a base is used with (<c>class IntFilter : Filter&lt;int?&gt;</c>).
+    /// </summary>
+    private static IPropertySymbol InRecord(IPropertySymbol property, INamedTypeSymbol type, string recordId, TypeRegistry registry)
+    {
+        for (var current = registry.SymbolFor(new TypeId(recordId)) ?? type.OriginalDefinition; current is not null; current = current.BaseType)
+        {
+            if (SymbolEqualityComparer.Default.Equals(current.OriginalDefinition, property.ContainingType.OriginalDefinition))
+                return current.GetMembers(property.Name).OfType<IPropertySymbol>().FirstOrDefault(p => !p.IsIndexer) ?? property;
+        }
+        return property;
+    }
+
+    /// <summary>Whether the property's type is a type parameter of <paramref name="type"/> that stands for a type with a null.</summary>
+    private static bool IsNullableArgument(IPropertySymbol property, INamedTypeSymbol type)
+        => property.Type is ITypeParameterSymbol parameter
+           && SymbolEqualityComparer.Default.Equals(parameter.ContainingSymbol, type.OriginalDefinition)
+           && NullabilityAnalyzer.IsNullable(type.TypeArguments[parameter.Ordinal]);
 
     /// <summary>
     /// The name model binding reads a parameter or a property under when an attribute gives it

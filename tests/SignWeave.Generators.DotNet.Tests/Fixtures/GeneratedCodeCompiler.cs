@@ -66,12 +66,15 @@ internal static class GeneratedCodeCompiler
             => ns.GetTypeMembers().SelectMany(t => t.GetTypeMembers().Prepend(t)).Concat(ns.GetNamespaceMembers().SelectMany(Types));
     }
 
+    /// <summary>The symbol the generated code asks for, which the SDK defines for the runtime the tests compile against.</summary>
+    private static readonly string[] LiveRuntime = ["NET6_0_OR_GREATER"];
+
     private static Assembly Compile(IEnumerable<EmittedFile> files, IReadOnlyList<MetadataReference> references, IReadOnlyList<string>? symbols = null)
     {
         var trees = files
             .Where(f => f.RelativePath.EndsWith(".cs", StringComparison.Ordinal))
             .Select(f => CSharpSyntaxTree.ParseText(
-                f.Contents, new CSharpParseOptions(LanguageVersion.CSharp12, preprocessorSymbols: symbols), f.RelativePath))
+                f.Contents, new CSharpParseOptions(LanguageVersion.CSharp12, preprocessorSymbols: symbols ?? LiveRuntime), f.RelativePath))
             .ToList();
 
         var compilation = CSharpCompilation.Create(

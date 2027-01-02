@@ -2337,6 +2337,115 @@ internal static class InlineBackends
         """;
 
     /// <summary>
+    /// #477, #320: what <c>T?</c> is for a value type. Without a constraint it is <c>T</c> itself
+    /// (<c>Span&lt;DateOnly&gt;</c>), with <c>where T : struct</c> it is a <c>Nullable&lt;T&gt;</c>
+    /// (<c>Window&lt;int&gt;</c>, and <c>Mixed&lt;T&gt;</c>, which also gets a struct of the
+    /// backend), and a type argument can be nullable itself (<c>Span&lt;int?&gt;</c>). Every
+    /// query and form action answers with what it bound.
+    /// </summary>
+    public const string NullableTypeParameters = """
+        using System.ComponentModel.DataAnnotations;
+        using Microsoft.AspNetCore.Builder;
+        using Microsoft.AspNetCore.Mvc;
+        using Microsoft.AspNetCore.Mvc.ModelBinding;
+        using Microsoft.Extensions.DependencyInjection;
+
+        namespace Backend;
+
+        public static class Startup
+        {
+            public static void Configure(IServiceCollection services) => services.AddControllers();
+            public static void Map(WebApplication app) { }
+        }
+
+        public enum Level { Low, High }
+
+        public struct Money { public int Cents { get; set; } }
+
+        public class Span<T> { public T? From { get; set; } public T? To { get; set; } }
+
+        public class Window<T> where T : struct { public T? From { get; set; } public T? To { get; set; } }
+
+        public class Mixed<T> where T : struct { public T? From { get; set; } public T Step { get; set; } public List<T> Steps { get; set; } = []; }
+
+        public class Change<T> where T : struct { public T Old { get; set; } public T New { get; set; } }
+
+        public class Nested<T> where T : struct { public Window<T>? Inner { get; set; } }
+
+        public class Items<T> { public List<T?> All { get; set; } = []; }
+
+        public class IntSpan : Span<int> { public string? Note { get; set; } }
+
+        public class Limits<T> { public T Low { get; set; } = default!; public T High { get; set; } = default!; }
+
+        public class Deep<T> where T : struct
+        {
+            public Limits<T> Limits { get; set; } = new();
+            public Dictionary<string, List<T>> Lists { get; set; } = [];
+            public List<T> Days { get; set; } = [];
+            public T? Last { get; set; }
+        }
+
+        public class Counts<T> where T : struct { public Dictionary<T, int> ByKey { get; set; } = []; public T? Last { get; set; } }
+
+        public class Index<T> where T : notnull { public Dictionary<T, int> ByKey { get; set; } = []; }
+
+        public class Indexed<T> where T : struct { public Index<T> Index { get; set; } = new(); public T? Last { get; set; } }
+
+        public class Lesson<T> where T : struct { public Limits<T> Limits { get; set; } = new(); public T? Last { get; set; } }
+
+        public class Demanded<T> { [BindRequired] public T Key { get; set; } = default!; [Required] public T Size { get; set; } = default!; public string? Note { get; set; } }
+
+        public class DemandedInt : Demanded<int?> { public int? Extra { get; set; } }
+
+        public class Search { public Span<DateOnly>? Created { get; set; } public Span<int> Count { get; set; } = new(); }
+
+        public abstract class SpanBase<T> : ControllerBase
+        {
+            [HttpGet("base")] public Span<T> Base([FromQuery] Span<T> span) => span;
+        }
+
+        [ApiController, Route("api/days")] public class DaysController : SpanBase<DateOnly>;
+
+        [ApiController, Route("api/spans")]
+        public class SpansController : ControllerBase
+        {
+            [HttpGet("days")] public Span<DateOnly> Days([FromQuery] Span<DateOnly> span) => span;
+            [HttpGet("texts")] public Span<string> Texts([FromQuery] Span<string> span) => span;
+            [HttpGet("numbers")] public Span<int?> Numbers([FromQuery] Span<int?> span) => span;
+            [HttpGet("levels")] public Span<Level> Levels([FromQuery] Span<Level> span) => span;
+            [HttpGet("window")] public Window<DateOnly> Window([FromQuery] Window<DateOnly> span) => span;
+            [HttpGet("mixed")] public Mixed<int> Mixed([FromQuery] Mixed<int> span) => span;
+            [HttpGet("items")] public Items<int> Items([FromQuery] Items<int> span) => span;
+            [HttpGet("inherited")] public IntSpan Inherited([FromQuery] IntSpan span) => span;
+            [HttpGet("demanded-numbers")] public Demanded<int?> DemandedNumbers([FromQuery] Demanded<int?> span) => span;
+            [HttpGet("demanded-levels")] public Demanded<Level?> DemandedLevels([FromQuery] Demanded<Level?> span) => span;
+            [HttpGet("demanded-texts")] public Demanded<string?> DemandedTexts([FromQuery] Demanded<string?> span) => span;
+            [HttpGet("demanded-days")] public Demanded<DateOnly> DemandedDays([FromQuery] Demanded<DateOnly> span) => span;
+            [HttpGet("demanded-int")] public DemandedInt DemandedInt([FromQuery] DemandedInt span) => span;
+            [HttpPost("demanded-form")] public Demanded<int?> DemandedForm([FromForm] Demanded<int?> span) => span;
+            [HttpGet("search")] public Search Search([FromQuery] Search search) => search;
+            [HttpPost("form")] public Search Form([FromForm] Search search) => search;
+            [HttpPost("json-numbers")] public Span<int?> JsonNumbers(Span<int?> span) => span;
+            [HttpPost("json-texts")] public List<Span<string?>> JsonTexts(List<Span<string?>> spans) => spans;
+            [HttpPost("json-window")] public Window<int> JsonWindow(Window<int> span) => span;
+            [HttpPost("json-money")] public Mixed<Money> JsonMoney(Mixed<Money> span) => span;
+            [HttpPost("json-mixed")] public Mixed<int> JsonMixed(Mixed<int> span) => span;
+            [HttpPost("json-change")] public Change<int> JsonChange(Change<int> change) => change;
+            [HttpPost("json-nested")] public Nested<int> JsonNested(Nested<int> nested) => nested;
+            [HttpGet("deep")] public Deep<DateOnly> Deep([FromQuery] Deep<DateOnly> deep) => deep;
+            [HttpPost("deep-form")] public Deep<DateOnly> DeepForm([FromForm] Deep<DateOnly> deep) => deep;
+            [HttpGet("deep-money")] public Deep<Money> DeepMoney() => new();
+            [HttpGet("counts")] public Counts<DateOnly> Counts([FromQuery] Counts<DateOnly> counts) => counts;
+            [HttpGet("counts-weekdays")] public Counts<DayOfWeek> CountsOfWeekdays() => new();
+            [HttpGet("indexed")] public Indexed<Level> Indexed() => new() { Index = new() { ByKey = { [Level.High] = 2 } }, Last = Level.High };
+            [HttpGet("indexed-weekdays")] public Indexed<DayOfWeek> IndexedByWeekdays() => new();
+            [HttpGet("lesson")] public Lesson<DateOnly> Lesson([FromQuery] Lesson<DateOnly> lesson) => lesson;
+            [HttpGet("lesson-weekdays")] public Lesson<DayOfWeek> LessonOfWeekdays() => new();
+        }
+        """;
+
+    /// <summary>
     /// #301: generic types with a nullable member of their type parameter, used with value types
     /// and with a reference type, also where the server puts its own value into the member
     /// (<c>Seeded&lt;T&gt;</c>); generic types that do not use their type parameter, or use it

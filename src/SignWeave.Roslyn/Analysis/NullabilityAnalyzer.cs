@@ -143,16 +143,15 @@ internal static class NullabilityAnalyzer
     /// <summary>True if a value of this type may be null on the wire: a parameter's, a property's, or the result of a hub method (#474).</summary>
     public static bool IsNullable(ITypeSymbol type)
     {
-        // Reference type with NRT annotation.
-        if (type.NullableAnnotation == NullableAnnotation.Annotated)
-            return true;
-
         // Value type wrapped in Nullable<T>.
         if (type is INamedTypeSymbol named
             && named.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T)
             return true;
 
-        return false;
+        // Reference type with NRT annotation. A value type has the annotation and is no
+        // Nullable<T> where it stands for the T of a T? without "where T : struct": such a T? is
+        // T itself, which is never null (Range<DateOnly>.From of Range<T> { T? From }, #477).
+        return type.NullableAnnotation == NullableAnnotation.Annotated && !type.IsValueType;
     }
 
     /// <summary>Whether the property has <c>[Required]</c> or <c>[JsonRequired]</c>.</summary>

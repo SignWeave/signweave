@@ -14,6 +14,7 @@ public sealed class RequiredByBindingTests
     private static Model Extract(string action, string types = "", bool apiController = true)
     {
         var compilation = CompilationFixture.Build($$"""
+            using System;
             using System.ComponentModel.DataAnnotations;
             using Microsoft.AspNetCore.Http;
             using Microsoft.AspNetCore.Mvc;
@@ -164,6 +165,82 @@ public sealed class RequiredByBindingTests
         Assert.Equal("count title copies=?", string.Join(" ", operation.Form!.Fields.Select(f => Flags(f.Name, f.IsRequired, f.IsNullable))));
         var paging = model.Types.OfType<RecordType>().Single(t => t.Name == "Paging");
         Assert.Equal("Limit Tag Skip=?", string.Join(" ", paging.Fields.Select(f => Flags(f.Name, f.IsRequired, f.IsNullable))));
+    }
+
+    private const string FlattenedBases = """
+        public struct Coin { public int Cents { get; set; } }
+        public class Span<T> { public T? Lo { get; set; } [BindNever] public T? Owner { get; set; } [BindRequired] public T? Key { get; set; } public int Count; }
+        public class OfInt : Span<int> { public string? Note { get; set; } }
+        public class OfText : Span<string> { public string? Note { get; set; } }
+        public class Pair<T> { public T? Left { get; set; } public T? Right { get; set; } }
+        public class OfCoin : Pair<Coin> { public string? Note { get; set; } }
+        [SignWeave.ClientExclude] public class Hidden { public int Lo { get; set; } [BindNever] public int Owner { get; set; } [BindRequired] public string? Key { get; set; } }
+        public class OfHidden : Hidden { public string? Note { get; set; } }
+
+        public class PlainInt { public int Lo { get; set; } [BindNever] public int Owner { get; set; } [BindRequired] public int Key { get; set; } public int Count; public string? Note { get; set; } }
+        public class PlainText { public string? Lo { get; set; } [BindNever] public string? Owner { get; set; } [BindRequired] public string? Key { get; set; } public int Count; public string? Note { get; set; } }
+        public class PlainCoin { public Coin Left { get; set; } public Coin Right { get; set; } public string? Note { get; set; } }
+        public class PlainHidden { public int Lo { get; set; } [BindNever] public int Owner { get; set; } [BindRequired] public string? Key { get; set; } public string? Note { get; set; } }
+        """;
+
+    /// <summary>
+    /// A base that is no record of the client (a generic one, an excluded one) has its members in
+    /// the record of the derived type. What model binding says about them belongs there (#477).
+    /// </summary>
+    [Theory]
+    [InlineData("OfInt", "PlainInt", "Lo? Key! Note??")]
+    [InlineData("OfText", "PlainText", "Lo?? Key! Note??")]
+    [InlineData("OfCoin", "PlainCoin", "Note??")]
+    [InlineData("OfHidden", "PlainHidden", "Lo? Key! Note??")]
+    public void A_Member_From_A_Base_That_Is_No_Record_Is_Bound_As_One_Of_The_Type_Itself(string type, string plain, string expected)
+    {
+        foreach (var action in new[]
+        {
+            $"[HttpGet] public int Get([FromQuery] {type} a, [FromQuery] {plain} b) => 1;",
+            $"[HttpPost] public int Get([FromForm] Form form) => 1; public class Form {{ public {type}? A {{ get; set; }} public {plain}? B {{ get; set; }} }}",
+        })
+        {
+            var model = Extract(action + Virtual, FlattenedBases);
+            string Read(string name) => string.Join(" ", model.Types.OfType<RecordType>().Single(t => t.Name == name).Fields.Where(f => f.IsReadByServer)
+                .Select(f => f.Name + (f.IsRequired ? "" : "?") + (f.IsExplicitlyRequired ? "!" : "") + (f.IsNullable ? "?" : "")));
+
+            Assert.Equal(expected, Read(plain));
+            Assert.Equal(expected, Read(type));
+        }
+    }
+
+    /// <summary>The record of a generic type is for every argument: its <c>T?</c> has no null where the key is demanded (#477).</summary>
+    [Theory]
+    [InlineData("DateOnly")]
+    [InlineData("string")]
+    [InlineData("int?")]
+    public void A_Demanded_Member_Of_A_Type_Parameter_Has_No_Null(string argument)
+    {
+        var model = Extract(
+            $"[HttpGet] public int Get([FromQuery] Need<{argument}> need) => 1;" + Virtual,
+            "public class Need<T> { [BindRequired] public T? X { get; set; } [Required] public T? Y { get; set; } public T? Z { get; set; } }");
+
+        Assert.Equal("X Y Z?", string.Join(" ", model.Types.OfType<RecordType>().Single(t => t.Name == "Need").Fields.Select(f => f.Name + (f.IsNullable ? "?" : ""))));
+    }
+
+    /// <summary>
+    /// <c>T Value</c> of a <c>Filter&lt;int?&gt;</c> is an <c>int?</c> in the client, so its null
+    /// is asked for; the record of a class derived from it has an <c>int</c>.
+    /// </summary>
+    [Theory]
+    [InlineData("Filter<int?>", "Filter", "Value? Maybe?", "Value Maybe")]
+    [InlineData("Filter<string>", "Filter", "Value Maybe", "Value Maybe")]
+    [InlineData("Filter<DateOnly>", "Filter", "Value Maybe", "Value Maybe")]
+    [InlineData("FilterInt", "FilterInt", "Value Maybe", "Value Maybe")]
+    public void A_Demanded_Member_Keeps_The_Null_Of_Its_Type_Argument(string type, string record, string members, string fields)
+    {
+        var model = Extract(
+            $"[HttpGet] public int Get([FromQuery] {type} bound) => 1;" + Virtual,
+            "public class Filter<T> { [Required] public T Value { get; set; } = default!; [BindRequired] public T? Maybe { get; set; } } public class FilterInt : Filter<int?> { }");
+        var operation = model.Rest.Single(r => r.Name == "Items").Operations.Single(o => o.Name == "Get");
+
+        Assert.Equal(members, string.Join(" ", operation.Parameters.Single().QueryMembers!.Select(m => m.Field + (m.IsNullable ? "?" : ""))));
+        Assert.Equal(fields, string.Join(" ", model.Types.OfType<RecordType>().Single(t => t.Name == record).Fields.Select(f => f.Name + (f.IsNullable ? "?" : ""))));
     }
 
     [Fact]

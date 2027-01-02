@@ -18,6 +18,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `dotnet`: a record with a member `T?` of a type with `where T : struct` has the constraint as well, so that the member can be null for a value type. Where a type argument of it is no value type in the client (a struct of the backend, which is a record class there, or a type that becomes `object`, such as `DayOfWeek`), the record has no constraint, and its other type arguments are nullable (`Window<DateOnly?>`), except for a parameter that is the key of a dictionary ([Generic types](docs/reference/dotnet-client.md#namespaces)).
   - **Who is affected:** a client of a backend with such a type. Code of your own that is generic over such a record (`void Show<T>(Window<T> window)`) needs the constraint too.
   - **To adapt:** the compiler shows the places.
+- A `T?` of a generic base type, controller or hub without `where T : struct` is not nullable where `T` is a value type: members, parameters, elements, map values, hub arguments and results (#477, [ADR 0002](docs/adr/0002-nullability-optionality-orthogonal.md)). `class IntRange : Range<int>` with `T? From` in `Range<T>` has an `int` there, and the clients said `int?` and `number | null`. The server never writes a null for it and refuses one.
+  - **Who is affected:** a client of a backend with such a base, and one with a form or query object such as `[FromForm] Range<DateOnly>`. Its members take no null any more, and they are required where the type is a JSON body as well.
+  - **To adapt:** remove the checks for null. Give such a member a value where you build the object. A type `<Name>Input` that differed from the type only in these members is gone; use the type.
+- A member with `[BindRequired]` that a query object or a form has from a generic or an excluded base is required, and one with `[BindNever]` from such a base is no longer asked for (#477). The clients typed the first as optional, and the server answered a request without it with 400.
+  - **To adapt:** the compiler shows the places.
+
+### Fixed
+- `dotnet`: a client of a query or form object with a member `T?` that stands for a value type compiles (#477). `[FromQuery] Range<DateOnly>` gave CS0037 and CS1061, because the method took the `DateOnly` for a `DateOnly?`. A type argument that the backend reads from one text by its own code (`IParsable<T>`) still does not compile there.
 
 ## [1.0.0-beta.3] - 2027-01-01
 

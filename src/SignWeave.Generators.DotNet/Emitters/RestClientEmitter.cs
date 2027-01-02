@@ -1143,8 +1143,9 @@ internal static class RestClientEmitter
         parameter ??= holder;
         sb.AppendLine($"{indent}if ({holder} is not null)");
         sb.AppendLine($"{indent}{{");
-        foreach (var member in members)
+        foreach (var declared in members)
         {
+            var member = AsInRecord(declared, owner, model);
             // A member names its field by the C# name; the record may have it under a client name (#56).
             var value = holder + "." + CSharpIdentifier.Escape(FieldNames.Of(owner, member.Field, model));
             if (member.Members is { } nested)
@@ -1169,6 +1170,17 @@ internal static class RestClientEmitter
         }
         sb.AppendLine($"{indent}}}");
     }
+
+    /// <summary>
+    /// The member with the type and the null of the property the record has: that of the base-most
+    /// class, also where the backend's class hides it with one of its own (<c>new int? Key</c>
+    /// over an <c>int Key</c>). An object, a dictionary and a text are not typed by the record.
+    /// </summary>
+    private static RestQueryMember AsInRecord(RestQueryMember member, TypeRef owner, Model model)
+        => member.Members is null && member.Type is not MapTypeRef
+           && FieldNames.Inherited(owner, member.Field, model) is { IsSentAsText: false, Type: not MapTypeRef } inherited
+            ? member with { Type = inherited.Type, IsNullable = inherited.IsNullable }
+            : member;
 
     /// <summary>
     /// Adds the <c>key=value</c> pair of one value, or one pair per element for a collection.

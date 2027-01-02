@@ -36,6 +36,38 @@ public sealed class NullabilityAnalyzerTests
         Assert.False(NullabilityAnalyzer.IsNullable(prop));
     }
 
+    /// <summary>#477: a <c>T?</c> without <c>where T : struct</c> is <c>T</c> itself for a value type.</summary>
+    [Theory]
+    [InlineData("class Box<T> { public T? Value { get; set; } }", "Box<int>", false)]
+    [InlineData("class Box<T> { public T? Value { get; set; } }", "Box<System.DateOnly>", false)]
+    [InlineData("class Box<T> { public T? Value { get; set; } }", "Box<int?>", true)]
+    [InlineData("class Box<T> { public T? Value { get; set; } }", "Box<string>", true)]
+    [InlineData("class Box<T> where T : notnull { public T? Value { get; set; } }", "Box<int>", false)]
+    [InlineData("class Box<T> where T : struct { public T? Value { get; set; } }", "Box<int>", true)]
+    [InlineData("class Box<T> where T : class { public T? Value { get; set; } }", "Box<string>", true)]
+    [InlineData("class Box<T> { public T Value { get; set; } = default!; }", "Box<string>", false)]
+    [InlineData("class Box<T> { public T Value { get; set; } = default!; }", "Box<string?>", true)]
+    public void A_Member_Of_A_Type_Parameter_Is_Nullable_As_What_Stands_For_It(string box, string type, bool nullable)
+    {
+        var use = LoadProperty($"public {box} public class Foo {{ public {type} Bar {{ get; set; }} = new(); }}");
+        var value = ((INamedTypeSymbol)use.Type).GetMembers("Value").OfType<IPropertySymbol>().Single();
+
+        Assert.Equal(nullable, NullabilityAnalyzer.IsNullable(value));
+    }
+
+    [Theory]
+    [InlineData("class Box<T> { public T? Value { get; set; } }", true)]
+    [InlineData("class Box<T> where T : struct { public T? Value { get; set; } }", true)]
+    [InlineData("class Box<T> where T : struct { public T Value { get; set; } }", false)]
+    [InlineData("class Box<T> { public T Value { get; set; } = default!; }", false)]
+    public void The_Declaration_Of_Such_A_Member_Is_Nullable_Where_It_Says_So(string box, bool nullable)
+    {
+        var use = LoadProperty($"public {box} public class Foo {{ public Box<int> Bar {{ get; set; }} = new(); }}");
+        var value = ((INamedTypeSymbol)use.Type).OriginalDefinition.GetMembers("Value").OfType<IPropertySymbol>().Single();
+
+        Assert.Equal(nullable, NullabilityAnalyzer.IsNullable(value));
+    }
+
     // ── IsRequired: properties ──
 
     [Fact]

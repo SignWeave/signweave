@@ -45,3 +45,14 @@ Elements and map values had their nullability (`ListTypeRef.ElementNullable`, `M
 Other constraints (`class`, `notnull`, an interface, `new()`) are not carried over: none of them changes what a `T?` is on the wire.
 
 **Breaking:** a nullable type argument has its null in the client's types, and the record of a type with `where T : struct` has the constraint.
+
+## Addendum (2027-01-02): a `T?` that stands for a value type (#477)
+
+Roslyn marks the type of `T? From` in `Range<DateOnly>` as annotated, although it is a plain `DateOnly`: without `where T : struct` the `?` says nothing about a value type. SignWeave took the annotation for the answer, and the .NET client compared a `DateOnly` with null.
+
+**Decision:** `NullabilityAnalyzer.IsNullable` is the one rule, for a member, a parameter, an element, a map value and a type argument: a `Nullable<T>`, or an annotated type that is not a value type. A type parameter itself (`T?` in the declaration of `Range<T>`) stays nullable, since it may stand for a reference.
+
+- **In the .NET client a `Range<DateOnly>`** in a query object or inside a form sends both members always. The server cannot tell a missing key from the default of the type. Where a constructor of the backend's type sets another default, leaving the member out no longer gives it, as for any plain value member. A form record of its own, and the TypeScript clients, leave out a member that is not set.
+- **A member inherited from a generic base** (`class IntRange : Range<int>`) is an `int` in the clients and no longer an `int?`. The server refuses a null there. A request may leave it out where it may leave out a member of the type itself: what model binding says about a member belongs to the record that has its field, which for a generic base, and for an excluded one, is the record of the derived type.
+- **The TypeScript type `Range<T>`** still has `T | null` for every `T`. What a client reads is right, and a null it sends in a JSON body for a value type is refused by the server. The .NET client has the same gap for a struct of the backend, which is a record class there.
+- **A `T?` with `[BindRequired]` or `[Required]`** in a query object or a form has no null of its own, as another member with the attribute: the client would leave the key out. The null of a type argument stays: `T Value` of a `Filter<int?>` is an `int?` in the client, which leaves the key out where the caller gives it a null.
