@@ -3,8 +3,8 @@
 
 namespace SampleBackend.Client.Hubs;
 
-using Microsoft.AspNetCore.SignalR.Client;
-using SampleBackend.Client.Contracts;
+using global::Microsoft.AspNetCore.SignalR.Client;
+using global::SampleBackend.Client.Contracts;
 
 public interface IOrderTrackingHubClient : global::System.IAsyncDisposable
 {

@@ -3,10 +3,10 @@
 
 namespace SampleAuthBackend.Client;
 
-using Microsoft.AspNetCore.SignalR.Client;
-using SampleAuthBackend.Client.Hubs;
-using SampleAuthBackend.Client.Options;
-using SampleAuthBackend.Client.Rest;
+using global::Microsoft.AspNetCore.SignalR.Client;
+using global::SampleAuthBackend.Client.Hubs;
+using global::SampleAuthBackend.Client.Options;
+using global::SampleAuthBackend.Client.Rest;
 
 public interface ISampleAuthBackendClient : global::System.IAsyncDisposable
 {
@@ -124,7 +124,7 @@ internal sealed class ClientLifetime
         // Not waited for: blocking here could be a deadlock, and nobody has used it yet, so
         // there is no connection to stop.
         if (created is global::System.IAsyncDisposable asynchronous)
-            _ = asynchronous.DisposeAsync().AsTask();
+            asynchronous.DisposeAsync().AsTask();
         else
             (created as global::System.IDisposable)?.Dispose();
         throw new global::System.ObjectDisposedException(_owner);

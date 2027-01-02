@@ -38,7 +38,7 @@ public sealed class HubClientEmitterTests
     {
         var file = HubClientEmitter.Emit(BuildModel(), DefaultOptions);
         Assert.Contains("namespace Test.Generated.Hubs;", file.Contents);
-        Assert.Contains("using Test.Generated.Contracts;", file.Contents);
+        Assert.Contains("using global::Test.Generated.Contracts;", file.Contents);
     }
 
     [Fact]

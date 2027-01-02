@@ -3,7 +3,7 @@
 
 namespace SampleBackend.Client.Rest;
 
-using SampleBackend.Client.Contracts;
+using global::SampleBackend.Client.Contracts;
 
 public abstract record FilesImageResult : global::SampleBackend.Client.ApiResult
 {

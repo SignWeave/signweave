@@ -3,8 +3,8 @@
 
 namespace SampleAuthBackend.Client.Hubs;
 
-using Microsoft.AspNetCore.SignalR.Client;
-using SampleAuthBackend.Client.Contracts;
+using global::Microsoft.AspNetCore.SignalR.Client;
+using global::SampleAuthBackend.Client.Contracts;
 
 /// <summary>Connecting requires an authenticated user. Without a valid token (AccessTokenProvider) the server refuses the connection: StartAsync, or the first call, throws an HttpRequestException whose StatusCode is 401, or 403 for a user that fails a requirement.</summary>
 public interface INotificationsHubClient : global::System.IAsyncDisposable

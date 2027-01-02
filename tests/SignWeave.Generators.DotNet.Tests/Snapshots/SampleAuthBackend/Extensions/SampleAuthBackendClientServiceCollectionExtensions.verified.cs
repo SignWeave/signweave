@@ -3,9 +3,9 @@
 
 namespace SampleAuthBackend.Client.Extensions;
 
-using Microsoft.Extensions.DependencyInjection;
-using SampleAuthBackend.Client;
-using SampleAuthBackend.Client.Options;
+using global::Microsoft.Extensions.DependencyInjection;
+using global::SampleAuthBackend.Client;
+using global::SampleAuthBackend.Client.Options;
 
 public static class SampleAuthBackendClientServiceCollectionExtensions
 {
