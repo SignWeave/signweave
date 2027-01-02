@@ -2,8 +2,11 @@ namespace SignWeave.Config;
 
 /// <summary>
 /// Simple glob pattern matching for fully-qualified type names.
-/// Supports <c>*</c> (matches one name segment, stops at <c>.</c>) and
-/// <c>**</c> (matches any number of segments including zero, crossing <c>.</c>).
+/// Supports <c>*</c> (one part of the name between dots, or the rest of a part) and <c>**</c>
+/// (any number of parts, none included). A <c>**</c> between dots, or at an end of the pattern
+/// next to one, is whole parts: <c>Foo.Bar.**</c> matches <c>Foo.Bar</c> and
+/// <c>Foo.Bar.Baz</c>, and not <c>Foo.Barista</c> (#476). Next to other text it is any text:
+/// <c>**Controller</c>.
 /// </summary>
 public static class GlobMatcher
 {
@@ -21,43 +24,48 @@ public static class GlobMatcher
     {
         while (pi < pattern.Length)
         {
-            // "**" — match zero or more segments, crossing dots.
-            if (pattern[pi] == '*' && pi + 1 < pattern.Length && pattern[pi + 1] == '*')
+            // ".**" that is whole parts: what is matched so far ends a part of the name, and any
+            // number of parts follow, none included ("Foo.**" matches "Foo" and "Foo.Bar").
+            if (pattern[pi] == '.' && IsWholeParts(pattern, pi + 1))
             {
-                var afterStar = pi + 2;
+                if (vi < value.Length && value[vi] != '.')
+                    return false;
 
-                // Skip an optional trailing "." in the pattern so "Foo.**" matches "Foo.Bar"
-                // by letting ** consume "Bar" (not ".Bar").
-                var skippedSeparator = false;
-                if (afterStar < pattern.Length && pattern[afterStar] == '.')
-                {
-                    afterStar++;
-                    skippedSeparator = true;
-                }
+                var rest = pi + 3;
+                if (rest == pattern.Length)
+                    return true;
 
-                // Try every possible remaining position in value.
-                for (var advance = vi; advance <= value.Length; advance++)
+                for (var end = vi; end <= value.Length; end++)
                 {
-                    if (MatchFrom(pattern, afterStar, value, advance))
+                    if ((end == value.Length || value[end] == '.') && MatchFrom(pattern, rest, value, end))
                         return true;
                 }
-
-                // If we skipped a ".", also try the path where ** doesn't cross it.
-                // This allows "Foo.**" to match "Foo" exactly (zero segments).
-                if (skippedSeparator)
-                {
-                    return MatchFrom(pattern, pi + 2, value, vi);
-                }
-
                 return false;
             }
 
-            // Lookahead: if this is a "." followed by "**", let the ** handler deal with it
-            if (pattern[pi] == '.' && pi + 2 < pattern.Length && pattern[pi + 1] == '*' && pattern[pi + 2] == '*')
+            // "**" that is whole parts at the start of the pattern: the rest begins at a part.
+            if (IsWholeParts(pattern, pi))
             {
-                // Jump directly to the ** handler
-                pi++;
-                continue;
+                if (pi + 2 == pattern.Length)
+                    return true;
+
+                for (var start = vi; start <= value.Length; start++)
+                {
+                    if ((start == vi || value[start - 1] == '.') && MatchFrom(pattern, pi + 3, value, start))
+                        return true;
+                }
+                return false;
+            }
+
+            // "**" next to other text ("**Controller"): any text, over dots as well.
+            if (IsDoubleStar(pattern, pi))
+            {
+                for (var advance = vi; advance <= value.Length; advance++)
+                {
+                    if (MatchFrom(pattern, pi + 2, value, advance))
+                        return true;
+                }
+                return false;
             }
 
             // "*" — match up to the next "." in value.
@@ -88,4 +96,13 @@ public static class GlobMatcher
         // Pattern exhausted — must have consumed all of value.
         return vi == value.Length;
     }
+
+    private static bool IsDoubleStar(string pattern, int index)
+        => index + 1 < pattern.Length && pattern[index] == '*' && pattern[index + 1] == '*';
+
+    /// <summary>Whether the <c>**</c> at the index has a dot or an end of the pattern on both sides.</summary>
+    private static bool IsWholeParts(string pattern, int index)
+        => IsDoubleStar(pattern, index)
+           && (index == 0 || pattern[index - 1] == '.')
+           && (index + 2 == pattern.Length || pattern[index + 2] == '.');
 }

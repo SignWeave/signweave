@@ -120,7 +120,7 @@ targets:
       - "MyCompany.Internal.**"
 ```
 
-- **A pattern is matched against the full name of a type** (namespace and name). `*` stands for one part of the name between dots, `**` for any number of parts.
+- **A pattern is matched against the full name of a type** (namespace and name). `*` stands for one part of the name between dots, `**` for any number of parts. So `MyCompany.Api.**` matches `MyCompany.Api` and everything below it, and not `MyCompany.ApiInternal.Report`. Next to other text `**` is any text, over dots as well: `MyCompany.Api**` also matches `MyCompany.ApiInternal.Report`.
 - **`exclude` wins over `include`.** An empty `include` list allows everything.
 - **`[ClientInclude]` on an action or a hub method does not bring it back** when its controller or hub is excluded. Put it on the controller or hub, and `[ClientExclude]` on the methods you do not want.
 - **To see what a broad pattern lets in,** run `signweave inspect --summary`: it lists the controllers of each target with their number of operations ([CLI](cli-and-msbuild.md#how-much-does-a-client-have-inspect---summary)).
