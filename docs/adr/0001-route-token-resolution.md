@@ -104,3 +104,23 @@ Decision:
 4. **`LowercaseQueryStrings` and `AppendTrailingSlash` stay out.** The config does not model them, the server accepts what the client sends without them, and reading them would invent output nobody asked for.
 
 Consequences: a backend that sets `LowercaseUrls = true` in that certain form and has no `routeOptions.lowercaseUrls` gets lower-case paths (`/Signals` becomes `/signals`). Every request still arrives; compared URLs (request mocks, logs, caches) change. `lowercaseUrls: false` keeps the old paths. Not seen, and so neither read nor warned about: a call in a referenced project (a shared `AddServiceDefaults()`), a helper two calls deep, a method nobody in the source calls, an options class nobody registers. Whether code that the source names actually runs is not followed. The server's links also lower-case the route values (`/signals/abc` for `AbC`); the client sends a caller's values as they are.
+
+## Addendum (2027-01-02): `SuppressAsyncSuffixInActionNames` is read from the source (#380)
+
+Decision 3 made `routeOptions.suppressAsyncSuffixInActionNames` the only way to say the switch. A backend that sets `MvcOptions.SuppressAsyncSuffixInActionNames = false` and has no key got `/reports/Monthly` for `MonthlyAsync()` under `[action]`, which it answers with 404, and nothing warned.
+
+The rule of `LowercaseUrls` (#361) does not fit: there a wrong value changes only the case of a path that arrives anyway, so every way of configuring `RouteOptions` that is not read is a doubt. `MvcOptions` are configured in every second backend, by packages too, and hardly ever with this switch. A wrong value is a 404 in either direction.
+
+Decision:
+
+1. **The assignments to the switch are the start,** in the backend and in the projects it references. Of each, the source says whether the startup code runs it: always, maybe, or never. A backend that never mentions the switch has ASP.NET Core's default, `true`, without a warning, however else it configures `MvcOptions`.
+2. **Always** is what the way back from the assignment to the program shows: the options are the parameter of a lambda or of a method that a call is given which configures `MvcOptions` for the default name (`AddControllers`, `AddMvcOptions`, `Configure<MvcOptions>`, `AddOptions<MvcOptions>().Configure`), or of the `Configure` method of an options class that a call registers; that call stands in the top-level statements, in `Main`, in `ConfigureServices` of a startup class, or in a method that is always called from there, through any number of methods. Nothing on the way is under a condition, in `#if`, in a loop or a `try`, or behind an early `return`. In the top-level statements and in `Main` a `try` and an early `return` do not count: where the program is left before the statement, there is no server either.
+3. **Never:** a method that nobody calls, an options class that only such a method registers, and options of another name.
+4. **Maybe** is everything else: a condition, a lambda in a variable or handed to a method of the backend's own, a method that is called through an interface, `Configure{Environment}Services`, an options class that no call names.
+5. **The value** is certain where all that always or maybe runs agrees with each other, and, where nothing always sets it, with the default. So `= true` under a condition is no doubt. Otherwise the default stays and the new warning `SW2040` names the key, the place, and an action whose path depends on it.
+6. **Only where it matters:** the switch is read, and the warning given, where the route of an action of a controller in the client whose name ends in `Async` has an `[action]` token and no `[ActionName]`.
+7. **The key wins,** in either direction. `SuppressAsyncSuffixInActionNames` of `SignWeave.Config.RouteOptions` is `bool?` now, so that a block without the key still reads the source.
+
+Not seen: options bound from configuration (`Configure<MvcOptions>(section)`), and a package that sets the switch.
+
+Consequences: a backend that keeps the suffix, and has no key, gets the paths it serves. A wrong path that nobody has called so far becomes right; no path of a backend that leaves the switch alone changes.

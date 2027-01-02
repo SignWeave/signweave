@@ -18,9 +18,9 @@ public sealed record RouteOptions
     /// <summary>
     /// Mirrors <c>MvcOptions.SuppressAsyncSuffixInActionNames</c>: when <see langword="true"/>,
     /// the action name that replaces the <c>[action]</c> route token is the method's name
-    /// without a trailing <c>Async</c> (<c>GetAsync</c> is <c>Get</c>). Defaults to
-    /// <see langword="true"/>, as in ASP.NET Core; set it to <see langword="false"/> for a
-    /// backend that turns the option off.
+    /// without a trailing <c>Async</c> (<c>GetAsync</c> is <c>Get</c>). <see langword="null"/> when
+    /// the key is not set: the value is then read from the backend's source, and is
+    /// <see langword="true"/> (ASP.NET Core's default) where the source does not set it (#380).
     /// </summary>
-    public bool SuppressAsyncSuffixInActionNames { get; init; } = true;
+    public bool? SuppressAsyncSuffixInActionNames { get; init; }
 }
