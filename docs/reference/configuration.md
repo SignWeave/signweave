@@ -20,7 +20,7 @@ targets:                          # the clients to generate
 
 routeOptions:
   lowercaseUrls: true             # mirrors RouteOptions.LowercaseUrls
-  suppressAsyncSuffixInActionNames: true   # mirrors MvcOptions.SuppressAsyncSuffixInActionNames; true is the default
+  suppressAsyncSuffixInActionNames: false   # mirrors MvcOptions.SuppressAsyncSuffixInActionNames
 
 serialization:
   rest:
@@ -59,7 +59,7 @@ operations:                       # queries and mutations where the HTTP method 
 | `targets[].renames` | New names of types, controllers and hubs for the target, the counterpart to `[ClientRename]`. | [Renames](#renames-in-the-config-renames) |
 | `targets[].options` | Settings of the target's adapter. | [Target options](#target-options-options) |
 | `routeOptions.lowercaseUrls` | Lower-case paths, as the backend generates them. Read from the backend's source where it sets `RouteOptions.LowercaseUrls` to a constant without a doubt; the key replaces what is read. | [Routes](routes-and-url-values.md#lower-case-paths-routeoptionslowercaseurls) |
-| `routeOptions.suppressAsyncSuffixInActionNames` | Whether the `[action]` route token is the method's name without a trailing `Async`. `true` by default, as in ASP.NET Core; set it to `false` for a backend that turns the MVC option off. | [Route tokens](routes-and-url-values.md#route-tokens) |
+| `routeOptions.suppressAsyncSuffixInActionNames` | Whether the `[action]` route token is the method's name without a trailing `Async`. Read from the backend's source where it sets `MvcOptions.SuppressAsyncSuffixInActionNames` for certain, and `true` otherwise, as in ASP.NET Core; the key replaces what is read. | [Route tokens](routes-and-url-values.md#route-tokens) |
 | `serialization.rest.*` | Pins the REST serializer's naming policies and ignore condition where detection cannot see them. | [Serialization](serialization.md#forcing-the-rest-json-options-escape-hatch) |
 | `serialization.signalR.*` | The same for the hubs' serializer (`AddJsonProtocol`). | [Serialization](serialization.md#hubs-addjsonprotocol) |
 | `responses.global` | Global arms: a body type and the error statuses it is written for. | [Responses](responses.md#one-error-body-for-the-whole-api) |
@@ -72,7 +72,7 @@ operations:                       # queries and mutations where the HTTP method 
 | `operations.queries`, `operations.mutations` | Which actions are queries and which are mutations where their HTTP method says otherwise, for every target. | [Queries and mutations](#queries-and-mutations-operations) |
 
 - **Keys are case-sensitive camelCase.** An unknown key is warning `SW5001`, with a suggestion for a near miss; it has no effect.
-- **A key in `serialization.rest`, `serialization.signalR`, `responses` or `routeOptions.lowercaseUrls` replaces what SignWeave detects** in the backend's source for that setting. Leave it out to keep the detection. Where `responses.problemDetailsOrder` says the opposite of an order the source shows with certainty, the key is applied and warning `SW5008` says so.
+- **A key in `serialization.rest`, `serialization.signalR`, `responses` or `routeOptions` replaces what SignWeave detects** in the backend's source for that setting. Leave it out to keep the detection. Where `responses.problemDetailsOrder` says the opposite of an order the source shows with certainty, the key is applied and warning `SW5008` says so.
 - **Two keys are read and ignored** (warning `SW5002`): `sourceProject` and `targets[].extends`. Delete them.
 - **An invalid value fails the run:** a target without a `name`, a duplicate name, an adapter that does not exist, an unknown value of a `serialization` or `responses` key (`responses.global[].scope` included, also a list or a mapping there), a `responses.global` entry without a `type` or without `statuses`, a status there that is no HTTP status (100 to 599) or that is listed twice across all entries, a `routeOptions` value that is no boolean, a `responses.problemDiscriminator` without a `property`, a `problem` or a `validation` value, with an empty value, or with a value listed twice or as both `problem` and `validation`, a wrong target option, a `renames` entry that is a pattern or has no name, an `operations` list that is no list of patterns, an empty pattern, a pattern in both `queries` and `mutations`.
 - **Renames** are `[ClientRename]` in the source or a target's `renames` ([what a rename renames](#what-clientrename-renames), [renames in the config](#renames-in-the-config-renames)).

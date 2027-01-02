@@ -127,5 +127,54 @@ public sealed class RouteTokenRoundTripTests
         Assert.Equal("GET /api/Reports/MonthlyAsync → MonthlyAsync", await client.CallAsync(backend, "ReportsClient", "MonthlyAsync"));
     }
 
+    private const string Platform = """
+        using Microsoft.AspNetCore.Mvc;
+        using Microsoft.Extensions.DependencyInjection;
+
+        namespace Platform;
+
+        public static class Setup
+        {
+            public static void AddPlatform(IServiceCollection services) => services.Configure<MvcOptions>(Keep);
+
+            private static void Keep(MvcOptions options) => options.SuppressAsyncSuffixInActionNames = false;
+        }
+        """;
+
+    [Theory]
+    // #380: what the startup code sets is what the client writes, without a key.
+    [InlineData("", "/api/Reports/Monthly")]
+    [InlineData("services.Configure<MvcOptions>(o => o.SuppressAsyncSuffixInActionNames = false);", "/api/Reports/MonthlyAsync")]
+    [InlineData("services.AddMvcCore().AddMvcOptions(o => o.SuppressAsyncSuffixInActionNames = false);", "/api/Reports/MonthlyAsync")]
+    [InlineData("services.AddOptions<MvcOptions>().PostConfigure(o => o.SuppressAsyncSuffixInActionNames = false);", "/api/Reports/MonthlyAsync")]
+    [InlineData("services.ConfigureOptions<Setup>();", "/api/Reports/MonthlyAsync")]
+    [InlineData("services.Configure<MvcOptions>(\"other\", o => o.SuppressAsyncSuffixInActionNames = false);", "/api/Reports/Monthly")]
+    [InlineData("Platform.Setup.AddPlatform(services);", "/api/Reports/MonthlyAsync")]
+    public async Task What_The_Startup_Code_Says_About_The_Suffix_Is_What_The_Client_Requests(string setup, string path)
+    {
+        var source = InlineBackends.RouteTokens.Replace("namespace Backend;", $$"""
+            using Microsoft.Extensions.DependencyInjection;
+            using Microsoft.Extensions.Options;
+
+            namespace Backend;
+
+            public static class Startup
+            {
+                public static void Configure(IServiceCollection services)
+                {
+                    {{setup}}
+                }
+            }
+
+            {{(setup.Contains("<Setup>", StringComparison.Ordinal) ? "public sealed class Setup : IConfigureOptions<MvcOptions> { public void Configure(MvcOptions options) => options.SuppressAsyncSuffixInActionNames = false; }" : "")}}
+            """, StringComparison.Ordinal);
+
+        var client = InlineDotNetClient.Generate(source, library: Platform);
+        await using var backend = await InlineBackend.HostAsync(source, library: Platform);
+
+        Assert.Equal($"GET {path} → MonthlyAsync", await client.CallAsync(backend, "ReportsClient", "MonthlyAsync"));
+        Assert.DoesNotContain(client.Diagnostics, d => d.Code == "SW2040");
+    }
+
     private static readonly Lazy<InlineDotNetClient> Default = new(() => InlineDotNetClient.Generate(InlineBackends.RouteTokens));
 }

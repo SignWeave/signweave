@@ -25,7 +25,7 @@ internal static class RouteOptionsDetector
     private const string DefaultName = "Microsoft.Extensions.Options.Options.DefaultName";
     private const string Key = "routeOptions.lowercaseUrls";
 
-    private static readonly string[] ConfigureInterfaces =
+    internal static readonly string[] ConfigureInterfaces =
     [
         "Microsoft.Extensions.Options.IConfigureOptions<TOptions>",
         "Microsoft.Extensions.Options.IConfigureNamedOptions<TOptions>",
@@ -225,7 +225,7 @@ internal static class RouteOptionsDetector
             : null;
     }
 
-    private enum NameKind { Default, Other, Unknown }
+    internal enum NameKind { Default, Other, Unknown }
 
     /// <summary>
     /// Which named options the call configures: the default ones (no name, <c>""</c>,
@@ -251,7 +251,8 @@ internal static class RouteOptionsDetector
             semanticModel);
     }
 
-    private static NameKind NameOf(IEnumerable<ExpressionSyntax> names, SemanticModel semanticModel)
+    /// <summary>Which options the names of a call stand for: the default ones where there is none.</summary>
+    internal static NameKind NameOf(IEnumerable<ExpressionSyntax> names, SemanticModel semanticModel)
     {
         foreach (var name in names)
         {
@@ -456,19 +457,20 @@ internal static class RouteOptionsDetector
             return false;
         for (var current = node.Parent; current is not null && current != root; current = current.Parent)
         {
-            if (current is IfStatementSyntax or ElseClauseSyntax or ConditionalExpressionSyntax or ConditionalAccessExpressionSyntax
-                    or SwitchStatementSyntax or SwitchExpressionSyntax
-                    or ForStatementSyntax or ForEachStatementSyntax or WhileStatementSyntax or DoStatementSyntax
-                    or TryStatementSyntax or CatchClauseSyntax or FinallyClauseSyntax
-                    or AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax
-                || current.IsKind(SyntaxKind.LogicalAndExpression) || current.IsKind(SyntaxKind.LogicalOrExpression)
-                || current.IsKind(SyntaxKind.CoalesceExpression) || current.IsKind(SyntaxKind.CoalesceAssignmentExpression))
-            {
+            if (current is AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax || IsConditional(current))
                 return true;
-            }
         }
         return false;
     }
+
+    /// <summary>Whether what is written inside the node may not run, or not once.</summary>
+    internal static bool IsConditional(SyntaxNode node)
+        => node is IfStatementSyntax or ElseClauseSyntax or ConditionalExpressionSyntax or ConditionalAccessExpressionSyntax
+                or SwitchStatementSyntax or SwitchExpressionSyntax
+                or ForStatementSyntax or ForEachStatementSyntax or WhileStatementSyntax or DoStatementSyntax
+                or TryStatementSyntax or CatchClauseSyntax or FinallyClauseSyntax
+            || node.IsKind(SyntaxKind.LogicalAndExpression) || node.IsKind(SyntaxKind.LogicalOrExpression)
+            || node.IsKind(SyntaxKind.CoalesceExpression) || node.IsKind(SyntaxKind.CoalesceAssignmentExpression);
 
     /// <summary>The statement of the top-level statements, or the method or local function, the call is in.</summary>
     private static SyntaxNode Enclosing(SyntaxNode node)
@@ -482,7 +484,7 @@ internal static class RouteOptionsDetector
     }
 
     /// <summary>Whether the node is inside an <c>#if</c> … <c>#endif</c> region that is compiled.</summary>
-    private static bool InConditionalDirective(SyntaxNode node)
+    internal static bool InConditionalDirective(SyntaxNode node)
     {
         var open = new Stack<int>();
         foreach (var directive in node.SyntaxTree.GetRoot().DescendantTrivia().Where(t => t.IsDirective).Select(t => t.GetStructure()))

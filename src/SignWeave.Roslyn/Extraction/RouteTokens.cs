@@ -105,6 +105,21 @@ internal static class RouteTokens
         return suppressAsyncSuffix && action.Name.EndsWith(Suffix, StringComparison.Ordinal) ? action.Name[..^Suffix.Length] : action.Name;
     }
 
+    /// <summary>
+    /// An action of the controller whose path depends on whether the backend leaves a trailing
+    /// <c>Async</c> out of action names (#380): it is named so, and <c>[action]</c> is in its route.
+    /// Null when there is none.
+    /// </summary>
+    public static IMethodSymbol? ActionWithAsyncSuffix(INamedTypeSymbol controller)
+    {
+        var inPrefix = HasActionToken(ControllerActions.RoutePrefix(controller) ?? string.Empty);
+        return ControllerActions.Methods(controller).FirstOrDefault(action =>
+            ActionName(action, suppressAsyncSuffix: true) != ActionName(action, suppressAsyncSuffix: false)
+            && ControllerActions.Routes(action).Any(route => HasActionToken(route.Template) || (inPrefix && !route.Template.StartsWith('/') && !route.Template.StartsWith("~/", StringComparison.Ordinal))));
+
+        static bool HasActionToken(string template) => Replace(template, new Dictionary<string, string>()).Unresolved.Contains("action", StringComparer.OrdinalIgnoreCase);
+    }
+
     private static string? Area(ISymbol symbol)
         => symbol.GetAttributes()
             .Where(a => a.AttributeClass?.ToDisplayString() == AreaAttribute)

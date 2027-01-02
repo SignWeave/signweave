@@ -346,14 +346,16 @@ public sealed class ConfigLoaderTests
     }
 
     [Fact]
-    public void Parse_RouteOptions_SuppressAsyncSuffixInActionNames_Is_On_Unless_Switched_Off()
+    public void Parse_RouteOptions_SuppressAsyncSuffixInActionNames_Is_Left_To_The_Source_Unless_It_Is_Set()
     {
-        // #57: mirrors MvcOptions.SuppressAsyncSuffixInActionNames, which is true by default.
-        Assert.True(ConfigLoader.Parse("routeOptions:\n  lowercaseUrls: true\n").RouteOptions!.SuppressAsyncSuffixInActionNames);
+        // #380: null, so that the switch is read from the backend's source.
+        Assert.Null(ConfigLoader.Parse("routeOptions:\n  lowercaseUrls: true\n").RouteOptions!.SuppressAsyncSuffixInActionNames);
 
+        // #57: mirrors MvcOptions.SuppressAsyncSuffixInActionNames.
         var off = ConfigLoader.Parse("routeOptions:\n  suppressAsyncSuffixInActionNames: false\n");
         Assert.False(off.RouteOptions!.SuppressAsyncSuffixInActionNames);
         Assert.Empty(off.Diagnostics);
+        Assert.True(ConfigLoader.Parse("routeOptions:\n  suppressAsyncSuffixInActionNames: true\n").RouteOptions!.SuppressAsyncSuffixInActionNames);
     }
 
     [Fact]

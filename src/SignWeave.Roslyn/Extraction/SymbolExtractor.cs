@@ -239,6 +239,10 @@ public static class SymbolExtractor
         // there; without a controller no path exists that the switch could change (#361).
         var lowercaseUrls = options.Config?.RouteOptions?.LowercaseUrls
             ?? (discovery.Controllers.Count > 0 && Analysis.RouteOptionsDetector.LowercaseUrls(compilation, warnings));
+        // The same for the action's name in a path (#380), read only where a path of the client depends on it.
+        var suppressAsyncSuffix = options.Config?.RouteOptions?.SuppressAsyncSuffixInActionNames
+            ?? (discovery.Controllers.Where(c => filter.Resolve(c).IsIncluded).Select(RouteTokens.ActionWithAsyncSuffix).FirstOrDefault(action => action is not null) is not { } suffixed
+                || Analysis.AsyncSuffixDetector.IsSuppressed(compilation, $"{suffixed.ContainingType.Name}.{suffixed.Name}", warnings));
         var httpJsonOperations = new List<string>();
         // Queries and mutations (ADR 0039): over every action, whatever the target leaves out.
         var classifier = OperationClassifier.Classify(
@@ -247,7 +251,7 @@ public static class SymbolExtractor
         var restBySource = discovery.Controllers
             .Select(c => (SourceName: c.ToDisplayString(), Resource: RestExtractor.Extract(
                 c, registry, filter, lowercaseUrls, warnings, httpJsonOperations, appResponses,
-                suppressAsyncSuffix: options.Config?.RouteOptions?.SuppressAsyncSuffixInActionNames ?? true,
+                suppressAsyncSuffix: suppressAsyncSuffix,
                 services: services, classifier: classifier, models: semanticModels, reachedGlobals: reachedGlobals)))
             .Where(r => r.Resource is not null)
             .Select(r => (r.SourceName, Resource: r.Resource!))

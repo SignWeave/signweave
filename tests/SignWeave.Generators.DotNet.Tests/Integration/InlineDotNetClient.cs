@@ -63,11 +63,12 @@ internal sealed class InlineDotNetClient
     /// </param>
     /// <param name="symbols">The preprocessor symbols the generated client is compiled with, e.g. those of a modern target framework.</param>
     /// <param name="rootNamespace">The root namespace of the client, for a test with two clients.</param>
-    public static InlineDotNetClient Generate(string source, SignWeaveConfig? config = null, bool validationArm = false, IReadOnlyList<string>? symbols = null, string rootNamespace = "Backend.Client")
+    /// <param name="library">The source of a project the backend references.</param>
+    public static InlineDotNetClient Generate(string source, SignWeaveConfig? config = null, bool validationArm = false, IReadOnlyList<string>? symbols = null, string rootNamespace = "Backend.Client", string? library = null)
     {
         if (!validationArm)
             config = SignWeave.Tests.Shared.TestConfig.WithoutValidationArm(config);
-        var extraction = SymbolExtractor.ExtractFromCompilation(InlineBackend.Compile(source), new ExtractionOptions
+        var extraction = SymbolExtractor.ExtractFromCompilation(InlineBackend.Compile(source, library is null ? null : InlineBackend.CompileLibrary(library)), new ExtractionOptions
         {
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "Backend",

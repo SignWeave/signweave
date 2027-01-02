@@ -105,6 +105,9 @@ public static class DiagnosticCatalog
     public static readonly DiagnosticDescriptor RouteOptionsUnread =
         new("SW2039", "RouteOptions are configured in a way that leaves LowercaseUrls in doubt; the paths stay as written and may differ in case from the links the backend writes");
 
+    public static readonly DiagnosticDescriptor AsyncSuffixUnread =
+        new("SW2040", "The backend sets MvcOptions.SuppressAsyncSuffixInActionNames in a way that is not read; the client leaves a trailing Async out of [action], which may be a path the backend does not serve");
+
     public static readonly DiagnosticDescriptor UndeclaredStatusAnswered =
         new("SW2024", "An action answers a success status it does not declare; the TypeScript client takes it as the catch-all arm");
 
@@ -299,6 +302,7 @@ public static class DiagnosticCatalog
         ProblemMembersNotWritten,
         ProblemPairUntold,
         RouteOptionsUnread,
+        AsyncSuffixUnread,
         UndeclaredStatusAnswered,
         FormKeyIsParameterName,
         ParameterWithoutSourceOmitted,
