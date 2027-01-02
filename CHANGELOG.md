@@ -34,6 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `dotnet`: a client compiles for a project of any name ([ADR 0012](docs/adr/0012-dotnet-unified-client-facade.md)).
   - **A project whose name is no C# namespace** (#319): `my-shop` gives the namespace, the project and the assembly `my_shop.Client`. It gave `namespace my-shop.Client;`. A name that is a namespace stays as it is, and so does a `rootNamespace` in `signweave.yaml`.
   - **A project named `Hubs`, `Options` or `Rest`** (#480), which are namespaces of the client itself. Regenerate: the `using` lines of every .NET client begin with `global::` now.
+- `dotnet`: an `IShopController` next to a `ShopController` has the client `IShopApiClient`, reached as `client.Rest.IShopApi` (#318). It was named like the interface of `ShopClient`, and the client did not compile (CS0101). The same holds for two hubs `ChatHub` and `IChatHub`.
 - A form whose class overrides or hides a member of its base has the member once (#485). It was there twice: the .NET client did not compile (CS0100, CS0102), and TypeScript reported a duplicate identifier.
 - `dotnet`: a client compiles where a query object is bound in one action and a class derived from it demands one of its members in another (`[BindRequired] class Strict : Lax`, #485). It gave CS1061.
 - A member of a query object with `[FromQuery]` on the override and `[FromHeader]` on the member it overrides is sent in the query, as the server reads it (#485).
