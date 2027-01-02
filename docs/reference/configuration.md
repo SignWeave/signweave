@@ -145,7 +145,7 @@ The attribute gives a name in the generated client. It never changes what is on 
 | an action | the client method | `[ClientRename("FetchItem")]` on `Get` gives `fetchItem(…)` in TypeScript and `FetchItemAsync(…)` in .NET. The request is the same. A renamed action is taken out of the [naming of overloads](routes-and-url-values.md#overloaded-actions). |
 | a hub method | the client method | `fetchCount()` invokes the hub's `GetCount`. |
 | a method of a hub's receiver interface | the subscription | `onItemArrived(…)` in TypeScript and `OnItemArrived(…)` in .NET listen to `Pushed`. |
-| a property of a type | the member, **in .NET only** | The record has the property under the new name with a `[JsonPropertyName]` that says the wire name: `[property: JsonPropertyName("title")] string DisplayLabel`. |
+| a property of a type | the member, **in .NET only** | The record has the property under the new name with a `[JsonPropertyName]` that says the wire name: `[property: JsonPropertyName("title")] string DisplayLabel`. A property that overrides or hides one of a base record has the name the base gives it. |
 | a property of a form's DTO | the member of the form's record, **in .NET only** | `new UploadsSendForm(Caption: …)`; the form key stays `title`. |
 
 - **The name is used as you write it,** with what the target does to every method name: TypeScript lowers the first letter, .NET appends `Async` unless the name ends with it already (`Fetch` and `FetchAsync` both give `FetchAsync`). Give each target its own form with `Targets` where one spelling does not fit both.

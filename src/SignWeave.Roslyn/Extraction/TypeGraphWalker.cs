@@ -107,7 +107,8 @@ internal static class TypeGraphWalker
         // Base record reference. A base the client can express as a named type becomes BaseType.
         // A base it can't — excluded for this target, or generic (BaseType carries no type
         // arguments) — is flattened instead: its members, with type arguments substituted, move
-        // into this record, base-most level first. Members this record redeclares win.
+        // into this record, base-most level first. Members this record redeclares win, and of a
+        // member two levels declare, that of the more derived one (#485).
         TypeId? baseId = null;
         INamedTypeSymbol? namedBase = null;
         var flattenedLevels = new List<List<FieldShape>>();
@@ -156,9 +157,11 @@ internal static class TypeGraphWalker
         if (flattenedLevels.Count > 0)
         {
             var ownNames = fields.Select(f => f.Name).ToHashSet(StringComparer.Ordinal);
+            var nearest = flattenedLevels.SelectMany(level => level).DistinctBy(f => f.Name, StringComparer.Ordinal).ToDictionary(f => f.Name, StringComparer.Ordinal);
             var inherited = Enumerable.Reverse(flattenedLevels)
                 .SelectMany(level => level)
                 .Where(f => ownNames.Add(f.Name))
+                .Select(f => nearest[f.Name])
                 .ToList();
             fields = [.. inherited, .. fields];
         }

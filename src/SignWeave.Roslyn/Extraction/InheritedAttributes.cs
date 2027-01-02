@@ -4,16 +4,17 @@ namespace SignWeave.Roslyn.Extraction;
 
 /// <summary>
 /// The attributes of an action and of its parameters as MVC reads them (#47): with those of
-/// the methods it overrides, and of their parameters at the same position. The framework asks
-/// reflection with <c>inherit: true</c>; this is the same rule read from the symbols.
+/// the methods it overrides, and of their parameters at the same position. So it reads those of
+/// a property of a query object or a form. The framework asks reflection with
+/// <c>inherit: true</c>; this is the same rule read from the symbols.
 /// </summary>
 internal static class InheritedAttributes
 {
     private const string AttributeUsage = "System.AttributeUsageAttribute";
 
     /// <summary>
-    /// The symbol's attributes. For a method that overrides another, or a parameter of one,
-    /// also the attributes of what it overrides that are inherited: those whose
+    /// The symbol's attributes. For a method or a property that overrides another, or a parameter
+    /// of such a method, also the attributes of what it overrides that are inherited: those whose
     /// <c>[AttributeUsage]</c> does not say <c>Inherited = false</c>, and of an attribute that
     /// is not <c>AllowMultiple</c> only the one nearest to the symbol. Any other symbol has
     /// its own attributes: a class's base classes are walked where they are read.
@@ -23,6 +24,7 @@ internal static class InheritedAttributes
         var chain = symbol switch
         {
             IMethodSymbol method => Overridden(method).Cast<ISymbol>().ToList(),
+            IPropertySymbol property => Overridden(property).Cast<ISymbol>().ToList(),
             IParameterSymbol { ContainingSymbol: IMethodSymbol method } parameter => Overridden(method)
                 .Where(m => m.Parameters.Length > parameter.Ordinal)
                 .Select(m => (ISymbol)m.Parameters[parameter.Ordinal])
@@ -55,6 +57,12 @@ internal static class InheritedAttributes
     private static IEnumerable<IMethodSymbol> Overridden(IMethodSymbol method)
     {
         for (var current = method; current is not null; current = current.OverriddenMethod)
+            yield return current;
+    }
+
+    private static IEnumerable<IPropertySymbol> Overridden(IPropertySymbol property)
+    {
+        for (var current = property; current is not null; current = current.OverriddenProperty)
             yield return current;
     }
 

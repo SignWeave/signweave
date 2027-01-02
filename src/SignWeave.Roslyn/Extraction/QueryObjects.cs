@@ -544,14 +544,8 @@ internal static class QueryObjects
         }
 
         var members = new List<RestQueryMember>();
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var property in chain.SelectMany(t => t.GetMembers().OfType<IPropertySymbol>()))
+        foreach (var property in BoundProperties.Of(type))
         {
-            if (property.IsStatic || property.IsIndexer || property.DeclaredAccessibility != Accessibility.Public || property.GetMethod is null)
-                continue;
-            if (!seen.Add(property.Name))
-                continue;
-
             // The binder creates a record through its constructor and then asks the parameter,
             // not the property, for the binding attributes; the value needs no setter.
             var parameter = constructor?.Parameters.FirstOrDefault(p => string.Equals(p.Name, property.Name, StringComparison.OrdinalIgnoreCase));
@@ -876,19 +870,14 @@ internal static class QueryObjects
         if (!NullabilityAnalyzer.HasPlainNewInitializer(property) || around.Contains(type, SymbolEqualityComparer.Default) || EndlessGenerics.Grows(type, around, throughMembers: true))
             return false;
 
-        for (var current = type; current is { SpecialType: not SpecialType.System_Object }; current = current.BaseType)
+        foreach (var member in BoundProperties.Of(type))
         {
-            foreach (var member in current.GetMembers().OfType<IPropertySymbol>())
-            {
-                if (member.IsStatic || member.IsIndexer || member.DeclaredAccessibility != Accessibility.Public || member.GetMethod is null)
-                    continue;
-                if (BindingBehaviors.Of(member, type) == BindingBehavior.Never)
-                    continue;
-                if (NullabilityAnalyzer.IsRefusedWithoutKey(member, type, parameter: null, bindRequired: false))
-                    return true;
-                if (member.Type is INamedTypeSymbol { TypeKind: TypeKind.Class } inner && DemandsKeys(member, inner, [.. around, type]))
-                    return true;
-            }
+            if (BindingBehaviors.Of(member, type) == BindingBehavior.Never)
+                continue;
+            if (NullabilityAnalyzer.IsRefusedWithoutKey(member, type, parameter: null, bindRequired: false))
+                return true;
+            if (member.Type is INamedTypeSymbol { TypeKind: TypeKind.Class } inner && DemandsKeys(member, inner, [.. around, type]))
+                return true;
         }
         return false;
     }
@@ -898,7 +887,7 @@ internal static class QueryObjects
     /// properties of an object it creates without arguments. That is the case for a record with
     /// one public constructor that has parameters; a constructor without parameters wins.
     /// </summary>
-    private static IMethodSymbol? BoundConstructor(INamedTypeSymbol type)
+    internal static IMethodSymbol? BoundConstructor(INamedTypeSymbol type)
     {
         if (!type.IsRecord || type.TypeKind != TypeKind.Class)
             return null;
@@ -919,18 +908,22 @@ internal static class QueryObjects
 
     /// <summary>
     /// Where the binder reads a member from when it is not the query (or, with
-    /// <paramref name="inForm"/>, not the form), in words; else null.
+    /// <paramref name="inForm"/>, not the form), in words; else null. The first attribute with a
+    /// source decides, as in MVC: an override's own before one it inherits (#485).
     /// </summary>
     private static string? OtherSource(ISymbol symbol, bool inForm)
-        => symbol.GetAttributes()
-            .Select(a => a.AttributeClass?.ToDisplayString() switch
-            {
-                FromQueryAttribute when inForm => "the query",
-                FromFormAttribute when inForm => null,
-                { } name when OtherSources.TryGetValue(name, out var source) => source,
-                _ => null,
-            })
-            .FirstOrDefault(source => source is not null);
+    {
+        foreach (var name in InheritedAttributes.Of(symbol).Select(a => a.AttributeClass?.ToDisplayString()))
+        {
+            if (name == (inForm ? FromFormAttribute : FromQueryAttribute))
+                return null;
+            if (name == FromQueryAttribute)
+                return "the query";
+            if (name is not null && OtherSources.TryGetValue(name, out var source))
+                return source;
+        }
+        return null;
+    }
 
     /// <summary>
     /// The type as an object whose members are bound one by one: a class, record or struct the

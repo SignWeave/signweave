@@ -77,7 +77,7 @@ ADR 0002 keeps nullability and optionality apart. It does not say whose optional
 - **No second record.** A generated record is a positional record that the client serializes and deserializes itself, and nullability already says what a caller may leave empty. Two records per type would double every contract and make a caller convert between them by hand, where TypeScript's structural typing makes the conversion free. The .NET client has no `undefined` either: a missing key and a `null` both arrive as `null`.
 - **A record used in one direction only leaves out what does not cross the wire in that direction:** a record that is only sent has no property the server never reads, and a record that is only received none the server never writes. A record used in both directions keeps every property, so a caller who builds one to send still passes a value for a property the server ignores.
 - **A base record** has a record of its own, as before. Its fields cross the wire in every direction its derived records do, so it leaves out only what none of them has, and a derived record forwards exactly what its base has left.
-- A field a derived record redeclares (section 2) is the base's property where the base has it.
+- A field a derived record redeclares (section 2) is the base's property where the base has it. *Changed by the addendum of [ADR 0031](0031-query-objects.md) (#485):* a record has a property of its own, which hides the base's, where the base's cannot hold the member.
 
 ### 5. Response shape: a field is optional only if the server can leave it out
 

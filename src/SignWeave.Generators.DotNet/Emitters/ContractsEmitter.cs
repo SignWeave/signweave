@@ -46,44 +46,22 @@ internal static class ContractsEmitter
         // `object` for any NamedTypeRef whose target is a non-framework external type.
         var ownedIds = new HashSet<TypeId>(model.Types.Select(t => t.Id));
         var typeNames = TypeNameResolver.For(model);
-        var shapes = TypeShapes.For(model);
 
         // Build a quick map: TypeId → UnionType (so we know which records have polymorphism wired).
         var unionByBaseId = model.Types.OfType<UnionType>()
             .ToDictionary(u => StripUnionSuffix(u.Id.Value), u => u, StringComparer.Ordinal);
 
-        // Map every record's own id to its RecordType, so a variant can look up its base's
-        // *own* fields (needed to forward them through the base constructor call — see
-        // AppendRecord/GetBaseForwardedFields).
         var recordsById = model.Types.OfType<RecordType>()
             .ToDictionary(r => r.Id.Value, r => r, StringComparer.Ordinal);
-
-        // Record TypeId → base TypeId, so we can emit `: BaseType` on derived records. The base is
-        // the record's own: a variant of two unions (a variant of a variant that is a union
-        // itself) derives from the nearer one, as in the backend, which System.Text.Json requires
-        // of every type a [JsonDerivedType] lists (#67). Plain inheritance shares the map (#92).
-        var baseOfVariant = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var record in recordsById.Values)
-        {
-            if (record.BaseType is { } plainBase && recordsById.ContainsKey(plainBase.Value))
-                baseOfVariant.TryAdd(record.Id.Value, plainBase.Value);
-        }
-
-        foreach (var union in model.Types.OfType<UnionType>())
-        {
-            // A base that lists itself is a variant of its own union, not its own base (#293).
-            foreach (var variant in union.Variants.Where(v => v.Target.Value != StripUnionSuffix(union.Id.Value)))
-                baseOfVariant.TryAdd(variant.Target.Value, StripUnionSuffix(union.Id.Value));
-        }
+        var members = RecordMembers.For(model);
 
         var nonEmpty = NonEmptyFields(model, recordsById);
-        var initProperties = InitProperties(model, baseOfVariant, recordsById);
         foreach (var type in model.Types)
         {
             switch (type)
             {
                 case RecordType record:
-                    AppendRecord(sb, record, unionByBaseId, baseOfVariant, recordsById, typeNames, ownedIds, shapes, model, nonEmpty, initProperties);
+                    AppendRecord(sb, record, unionByBaseId, members, typeNames, ownedIds, model, nonEmpty);
                     break;
                 case EnumType enumType:
                     AppendEnum(sb, enumType, typeNames, model);
@@ -156,14 +134,11 @@ internal static class ContractsEmitter
         StringBuilder sb,
         RecordType record,
         IReadOnlyDictionary<string, UnionType> unionByBaseId,
-        IReadOnlyDictionary<string, string> baseOfVariant,
-        IReadOnlyDictionary<string, RecordType> recordsById,
+        RecordMembers records,
         TypeNameResolver typeNames,
         HashSet<TypeId> ownedIds,
-        TypeShapes shapes,
         Model model,
-        HashSet<(string Record, string Field)> nonEmpty,
-        IReadOnlySet<(string Record, string Field)> initFields)
+        HashSet<(string Record, string Field)> nonEmpty)
     {
         // A record only hubs use is named with the hubs' policy (ADR 0036).
         var propertyNaming = model.Serialization.Of(record).PropertyNaming;
@@ -211,7 +186,7 @@ internal static class ContractsEmitter
         var modifier = unionByBaseId.TryGetValue(record.Id.Value, out var ownUnion) && record.IsAbstract
             && ownUnion.Variants.All(v => v.DiscriminatorKind != DiscriminatorKind.None) ? "abstract "
             : unionByBaseId.ContainsKey(record.Id.Value) ? ""
-            : baseOfVariant.Values.Contains(record.Id.Value, StringComparer.Ordinal) ? ""
+            : records.IsBase(record.Id) ? ""
             : "sealed ";
 
         sb.Append("public ").Append(modifier).Append("record ").Append(name);
@@ -221,42 +196,37 @@ internal static class ContractsEmitter
             sb.Append('<').Append(string.Join(", ", record.TypeParameters.Select(p => CSharpIdentifier.Escape(p.Name)))).Append('>');
         }
 
-        // Derived records of polymorphic unions must forward the base record's own
-        // (recursively flattened) primary-constructor parameters — C# requires the derived
+        // A derived record must forward the parameters of its base: C# requires the derived
         // positional record to redeclare a parameter with the same name/type as an inherited
         // positional property in order to forward it via `: Base(...)`, at which point the
-        // compiler binds it to the inherited property rather than synthesizing a new one.
-        var baseFields = baseOfVariant.TryGetValue(record.Id.Value, out var baseTypeId)
-            ? GetBaseForwardedFields(baseTypeId, baseOfVariant, recordsById, shapes, initFields)
-            : [];
+        // compiler binds it to the inherited property rather than synthesizing a new one. That
+        // property already carries any wire-name attribute; only the record's own parameters
+        // declare one. A member the record declares again is the base's property where that one
+        // can hold it, and else a property of the record's own (RecordMembers).
+        var members = records.Of(record.Id);
+        var baseId = records.BaseOf(record.Id);
 
         // Emit positional record parameters from FieldShape list (only when there are fields and the record is not abstract,
         // OR when fields exist on an abstract record we could still emit them as primary-ctor params; for simplicity emit
         // primary ctor for every record with non-zero fields).
-        // Forwarded base parameters bind to the inherited property, which already carries any
-        // wire-name attribute; only the record's own parameters declare one.
-        // A field the record redeclares because the server reads it otherwise for this record
-        // (ADR 0033) is the base's property where the base has it: there is one record per type.
-        var forwardedNames = baseFields.Select(f => f.Name).ToHashSet(StringComparer.Ordinal);
         // A member a request may leave out can have a default (#223, RecordDefaults). No
         // parameter is moved for it: a caller who passes arguments by position keeps getting the
         // same members in the same places. C# wants the parameters with a default last, so only
         // the run at the end gets one, everything behind the last parameter that has to be given.
-        var directions = shapes.DirectionsWithDerived(record);
-        var initProperties = FieldsOf(record, shapes).Where(f => initFields.Contains((record.Id.Value, f.Name))).ToList();
-        var parameters = baseFields.Select(f => (Field: f, Forwarded: true))
-            .Concat(FieldsOf(record, shapes, initFields).Where(f => !forwardedNames.Contains(f.Name)).Select(f => (Field: f, Forwarded: false)))
-            .Select(p => (p.Field, p.Forwarded, Default: RecordDefaults.Of(p.Field, directions, model, typeNames)))
-            .ToList();
-        var firstWithDefault = parameters.Count;
-        while (firstWithDefault > 0 && parameters[firstWithDefault - 1].Default is not null)
-            firstWithDefault--;
+        var initProperties = members.Where(m => m is { IsOwn: true, IsInit: true }).ToList();
+        var parameters = members.Where(m => m.IsParameter).Zip(records.Defaults(record.Id), (m, @default) => (Member: m, m.Field, Default: @default)).ToList();
         // A collection the client refuses empty says so where the caller sees it (#275).
         DocComment.InsertParameters(sb, parameterDocsAt, parameters.Select(p => (FieldNames.Of(p.Field), nonEmpty.Contains((record.Id.Value, p.Field.Name)) ? WithNonEmptyNote(p.Field.XmlDoc) : p.Field.XmlDoc)).ToList(), indent: "");
+        // A parameter whose property the record does not take from it has no attributes: an
+        // inherited one has those of the base, one that hides the base's stands in the body.
         var allParameters = parameters
-            .Select((p, index) => RenderRecordParameter(p.Field, typeNames, ownedIds, p.Forwarded, propertyNaming, optionsNumbers, model, index >= firstWithDefault ? p.Default : null))
+            .Select(p => RenderRecordParameter(p.Field, typeNames, ownedIds, forwarded: p.Member is { IsOwn: false } or { Hidden: not null }, propertyNaming, optionsNumbers, model, p.Default,
+                isLeftOutWithoutValue: records.IsLeftOutWithoutValue(record.Id, p.Field)))
             .ToList();
-        if (allParameters.Count > 0)
+        var hiding = parameters.Where(p => p.Member is { IsOwn: true, Hidden: not null }).ToList();
+        // C# takes the arguments for a base only from a record with a parameter list.
+        var baseArguments = records.BaseArguments(record.Id);
+        if (allParameters.Count > 0 || baseArguments.Count > 0)
         {
             sb.Append('(');
             sb.Append(string.Join(", ", allParameters));
@@ -265,17 +235,18 @@ internal static class ContractsEmitter
 
         // Inheritance — derived records of polymorphic unions inherit from the base, forwarding
         // any base-owned fields through the base constructor call.
-        if (baseTypeId is not null)
+        if (baseId is not null)
         {
-            sb.Append(" : ").Append(typeNames.Resolve(new TypeId(baseTypeId)));
-            if (baseFields.Count > 0)
-                sb.Append('(').Append(string.Join(", ", baseFields.Select(FieldNames.Of))).Append(')');
+            sb.Append(" : ").Append(typeNames.Resolve(new TypeId(baseId)));
+            if (baseArguments.Count > 0)
+                sb.Append('(').Append(string.Join(", ", baseArguments)).Append(')');
         }
 
         foreach (var parameter in record.TypeParameters.Where(p => p.IsValueType))
             sb.Append(" where ").Append(CSharpIdentifier.Escape(parameter.Name)).Append(" : struct");
 
-        if (record.AdditionalProperties is null && initProperties.Count == 0)
+        var hasConstructorForJson = records.NeedsConstructorForJson(record.Id);
+        if (record.AdditionalProperties is null && initProperties.Count == 0 && hiding.Count == 0 && !hasConstructorForJson)
         {
             sb.AppendLine(";").AppendLine();
             return;
@@ -283,16 +254,36 @@ internal static class ContractsEmitter
 
         sb.AppendLine();
         sb.AppendLine("{");
+        // The serializer sets the properties one by one then, and a missing key leaves what the
+        // parameter has without it. By name: one argument could be that of the copy constructor.
+        if (hasConstructorForJson)
+        {
+            sb.AppendLine("    [global::System.Text.Json.Serialization.JsonConstructor]");
+            sb.Append("    private ").Append(name).Append("() : this(")
+              .Append(string.Join(", ", parameters.Select(p => $"{FieldNames.Of(p.Field)}: {p.Default?.Expression ?? "default!"}")))
+              .AppendLine(") { }");
+        }
+
+        // A member the base's property cannot stand for (#485): C# takes the parameter's value
+        // for it only through a property the record declares itself.
+        foreach (var (member, _, @default) in hiding)
+        {
+            DocComment.Append(sb, member.Field.XmlDoc, indent: "    ");
+            sb.Append("    ").AppendLine(RenderRecordParameter(
+                member.Field, typeNames, ownedIds, forwarded: false, propertyNaming, optionsNumbers, model, @default, inBody: member,
+                isLeftOutWithoutValue: records.IsLeftOutWithoutValue(record.Id, member.Field)));
+        }
+
         // A field model binding never sets (#293): an init property the caller may leave out,
         // whose key is then missing from a JSON body, so the server keeps its own value. A member
         // the server demands is no `required` property: the query or form call that does not send
         // it would no longer compile (CS9035). Its doc says that a JSON body needs it.
-        foreach (var field in initProperties)
+        foreach (var member in initProperties)
         {
-            DocComment.Append(sb, field.IsExplicitlyRequired ? WithRequiredInBodyNote(field.XmlDoc) : field.XmlDoc, indent: "    ");
+            DocComment.Append(sb, member.Field.IsExplicitlyRequired ? WithRequiredInBodyNote(member.Field.XmlDoc) : member.Field.XmlDoc, indent: "    ");
             sb.Append("    ").AppendLine(RenderRecordParameter(
-                field with { IsNullable = true }, typeNames, ownedIds, forwarded: false, propertyNaming, optionsNumbers, model,
-                new RecordDefaults.Default("null", IsLeftOutWhenNull: true), asInitProperty: true));
+                member.Field, typeNames, ownedIds, forwarded: false, propertyNaming, optionsNumbers, model,
+                new RecordDefaults.Default("null", IsLeftOutWhenNull: true), inBody: member));
         }
 
         // Additional properties (ADR 0016) become a [JsonExtensionData] member on the declaring
@@ -310,54 +301,13 @@ internal static class ContractsEmitter
         sb.AppendLine("}").AppendLine();
     }
 
-    /// <summary>
-    /// Returns the fields a derived record must forward to its base's primary constructor:
-    /// the base record's own fields, preceded (recursively) by whatever the base itself
-    /// forwards to its own base, if any. Empty when the base declares no fields of its own
-    /// (e.g. <c>BlockContent</c>), matching the existing no-argument-list `: Base` case.
-    /// </summary>
-    private static IReadOnlyList<FieldShape> GetBaseForwardedFields(
-        string baseTypeId,
-        IReadOnlyDictionary<string, string> baseOfVariant,
-        IReadOnlyDictionary<string, RecordType> recordsById,
-        TypeShapes shapes,
-        IReadOnlySet<(string Record, string Field)> initFields)
-    {
-        if (!recordsById.TryGetValue(baseTypeId, out var baseRecord))
-            return [];
-
-        var grandBaseFields = baseOfVariant.TryGetValue(baseRecord.Id.Value, out var grandBaseTypeId)
-            ? GetBaseForwardedFields(grandBaseTypeId, baseOfVariant, recordsById, shapes, initFields)
-            : [];
-
-        // An init property of a base is inherited as it is: nothing passes it on (#293). A field
-        // the base record declares again is the property of its own base, with that one's type.
-        var inherited = grandBaseFields.Select(f => f.Name).ToHashSet(StringComparer.Ordinal);
-        return [.. grandBaseFields, .. FieldsOf(baseRecord, shapes, initFields).Where(f => !inherited.Contains(f.Name))];
-    }
-
-    /// <summary>The record's own fields that are parameters: <see cref="FieldsOf(RecordType, TypeShapes)"/> without the init properties.</summary>
-    private static IEnumerable<FieldShape> FieldsOf(RecordType record, TypeShapes shapes, IReadOnlySet<(string Record, string Field)> initFields)
-        => FieldsOf(record, shapes).Where(f => !initFields.Contains((record.Id.Value, f.Name)));
-
-    /// <summary>
-    /// The record's own fields that are properties of the emitted record (ADR 0033): all of them,
-    /// unless the record is used in one direction only. A base's fields cross the wire in every
-    /// direction its derived records do, so what it leaves out no derived record forwards.
-    /// </summary>
-    private static IEnumerable<FieldShape> FieldsOf(RecordType record, TypeShapes shapes) => shapes.DirectionsWithDerived(record) switch
-    {
-        TypeDirections.Sent => record.Fields.Where(f => f.IsReadByServer),
-        TypeDirections.Received => record.Fields.Where(f => f.IsWrittenByServer),
-        _ => record.Fields,
-    };
-
+    /// <summary>A parameter of the record, or with <paramref name="inBody"/> the property in its body.</summary>
     private static string RenderRecordParameter(
         FieldShape field, TypeNameResolver typeNames, HashSet<TypeId> ownedIds, bool forwarded, NamingConvention propertyNaming, NumberWireFormat optionsNumbers,
-        Model model, RecordDefaults.Default? @default = null, bool asInitProperty = false)
+        Model model, RecordDefaults.Default? @default = null, RecordMember? inBody = null, bool isLeftOutWithoutValue = false)
     {
-        // The attributes of a parameter go to the property it declares; an init property has its own.
-        var target = asInitProperty ? "" : "property: ";
+        // The attributes of a parameter go to the property it declares; one in the body has its own.
+        var target = inBody is null ? "property: " : "";
         var typeExpr = CSharpTypeRenderer.Render(field.Type, typeNames, ownedIds);
         // A property-level enum converter on the server beats the options; mirror it (ADR 0023).
         var enumConverter = forwarded ? "" : field.EnumWireFormat switch
@@ -394,7 +344,7 @@ internal static class ContractsEmitter
         // A member of a problem the problem writer may write without it (#352) is nullable only
         // for what the client reads: a null the caller gives is not written, wherever the
         // parameter is, so the server applies its default or refuses a member it demands.
-        var leftOutWhenNull = (@default is { IsLeftOutWhenNull: true } || (field.MayBeDroppedByServer && field.IsNullable))
+        var leftOutWhenNull = (@default is { IsLeftOutWhenNull: true } || (field.MayBeDroppedByServer && field.IsNullable) || isLeftOutWithoutValue)
             && !forwarded && field.Type is not TypeParameterRef
             ? $"[{target}global::System.Text.Json.Serialization.JsonIgnore(Condition = global::System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] "
             : "";
@@ -406,47 +356,9 @@ internal static class ContractsEmitter
             : "";
 
         var attributes = $"{propertyName}{leftOutWhenNull}{enumConverter}{numberHandling}";
-        return asInitProperty
-            ? $"{attributes}public {typeExpr} {name} {{ get; init; }}"
+        return inBody is not null
+            ? $"{attributes}public {(inBody.Hidden is null ? "" : "new ")}{typeExpr} {name} {{ get; init; }}{(inBody.IsInit ? "" : $" = {name};")}"
             : $"{attributes}{typeExpr} {name}{(@default is null ? "" : " = " + @default.Expression)}";
-    }
-
-    /// <summary>
-    /// The fields that are init properties instead of parameters (#293, ADR 0042), as (record
-    /// id, field name). They are the fields model binding never sets, in a record that a query
-    /// or a form sends member by member, and in each of its bases. Only a JSON body of the record
-    /// has them. As parameters they would be demanded where the record is the query or the form,
-    /// and a call that gave the record's other members would no longer compile. A base has them
-    /// as init properties too: a derived record inherits an init property and does not pass it on.
-    /// </summary>
-    private static HashSet<(string Record, string Field)> InitProperties(
-        Model model, IReadOnlyDictionary<string, string> baseOfVariant, IReadOnlyDictionary<string, RecordType> recordsById)
-    {
-        var records = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var bound in TypeShapes.BoundMemberByMember(model))
-        {
-            for (string? id = bound; id is not null && records.Add(id); id = baseOfVariant.TryGetValue(id, out var baseId) ? baseId : null)
-            {
-            }
-        }
-
-        var found = new HashSet<(string, string)>();
-        foreach (var id in records)
-        {
-            if (!recordsById.TryGetValue(id, out var record))
-                continue;
-            foreach (var field in record.Fields.Where(f => f.IsSerializerOnly))
-                found.Add((id, field.Name));
-        }
-
-        // A field that earlier versions did not have (#315) is no parameter: a call by position, a
-        // deconstruction and a call with named arguments stay what they were.
-        foreach (var record in recordsById.Values)
-        {
-            foreach (var field in record.Fields.Where(f => f.IsAddedForText))
-                found.Add((record.Id.Value, field.Name));
-        }
-        return found;
     }
 
     private static void AppendEnum(StringBuilder sb, EnumType enumType, TypeNameResolver typeNames, Model model)

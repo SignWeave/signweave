@@ -23,9 +23,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **To adapt:** remove the checks for null. Give such a member a value where you build the object. A type `<Name>Input` that differed from the type only in these members is gone; use the type.
 - A member with `[BindRequired]` that a query object or a form has from a generic or an excluded base is required, and one with `[BindNever]` from such a base is no longer asked for (#477). The clients typed the first as optional, and the server answered a request without it with 400.
   - **To adapt:** the compiler shows the places.
+- A member that a query object or a form overrides has the attributes of the member it overrides, and one it hides with `new` only its own (#485, [ADR 0031](docs/adr/0031-query-objects.md)). `public override int? Tenant` over a `virtual` one with `[BindRequired]` or `[Required]` is required, and was optional in TypeScript, where the server answered with 400. `[Required]` of an overridden member counts in a JSON body as well. A member that the class does not bind (`[BindNever]` on the override, a getter-only `new`) is no longer asked for where the base demands it.
+  - `dotnet`: where a class hides a member with one of another type, or with one that can be null, or gives it another name in JSON or another form of its enum or its numbers, its record has a property of its own (`public new int? Key`), in query objects, JSON bodies and responses alike. It had the property of the base: a query with a `new OrderFilter? Filter` over a `Filter? Filter` lost what only `OrderFilter` has, and a null from the server for a `new int? Key` over an `int Key` was an exception. A member with another `[JsonPropertyName]` than the base's had the base's value.
+  - `dotnet`: the parameter of the derived record has the default and the demand of its own class in a JSON body too: `int Size = 100` for an override with `= 100`, where it was the base's `= 20` and was sent; no default for an override with `[Required]`.
+  - Where two generic classes of one chain declare the member, the client has that of the derived one: `new T[]? Value` of `ManyOf<T> : OneOf<T>`, and not `T? Value`.
+  - **To adapt:** the compiler shows the places.
 
 ### Fixed
 - `dotnet`: a client of a query or form object with a member `T?` that stands for a value type compiles (#477). `[FromQuery] Range<DateOnly>` gave CS0037 and CS1061, because the method took the `DateOnly` for a `DateOnly?`. A type argument that the backend reads from one text by its own code (`IParsable<T>`) still does not compile there.
+- A form whose class overrides or hides a member of its base has the member once (#485). It was there twice: the .NET client did not compile (CS0100, CS0102), and TypeScript reported a duplicate identifier.
+- `dotnet`: a client compiles where a query object is bound in one action and a class derived from it demands one of its members in another (`[BindRequired] class Strict : Lax`, #485). It gave CS1061.
+- A member of a query object with `[FromQuery]` on the override and `[FromHeader]` on the member it overrides is sent in the query, as the server reads it (#485).
 
 ## [1.0.0-beta.3] - 2027-01-01
 

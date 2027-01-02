@@ -268,28 +268,26 @@ internal static class FormFields
 
     private static void Flatten(INamedTypeSymbol dto, List<FormField> fields, List<OmittedQueryMember> omitted, TypeRegistry? registry)
     {
-        var chain = new List<INamedTypeSymbol>();
-        for (var current = dto; current is { SpecialType: not SpecialType.System_Object }; current = current.BaseType)
-            chain.Insert(0, current);
-
-        foreach (var property in chain.SelectMany(t => t.GetMembers().OfType<IPropertySymbol>()))
+        var constructor = QueryObjects.BoundConstructor(dto);
+        foreach (var property in BoundProperties.Of(dto))
         {
-            if (property.IsStatic || property.IsIndexer || property.DeclaredAccessibility != Accessibility.Public || property.GetMethod is null)
-                continue;
-
+            // A record is created through its constructor: the binder asks the parameter for the
+            // binding attributes, not the property, and the value needs no setter (#485).
+            var parameter = constructor?.Parameters.FirstOrDefault(p => string.Equals(p.Name, property.Name, StringComparison.OrdinalIgnoreCase));
+            ISymbol bound = parameter is null ? property : parameter;
             // Model binding sets a value, a file and an array through the setter, and never
             // without one; a collection it fills in place (ADR 0033, QueryObjectBindingTests). So
             // it does an object: it sets the members of the one it finds (#294).
-            var hasSetter = property.SetMethod is { DeclaredAccessibility: Accessibility.Public };
+            var hasSetter = parameter is not null || property.SetMethod is { DeclaredAccessibility: Accessibility.Public };
             if (!hasSetter && (!IsCollection(property.Type) || property.Type is IArrayTypeSymbol) && !IsComplex(property.Type))
                 continue;
 
             // [BindNever], on the member or on the DTO: no field of the form (#242).
-            var behavior = BindingBehaviors.Of(property, dto);
+            var behavior = BindingBehaviors.Of(bound, dto);
             if (behavior == BindingBehavior.Never)
                 continue;
 
-            var name = NameOf(property, char.ToLowerInvariant(property.Name[0]) + property.Name[1..]);
+            var name = NameOf(bound, char.ToLowerInvariant(property.Name[0]) + property.Name[1..]);
             // Explicitly required ([BindRequired], [Required]): the form has to carry the key
             // whatever the initializer, and a null is no part of a form.
             var explicitly = behavior == BindingBehavior.Required || NullabilityAnalyzer.HasRequiredAttribute(property);
@@ -305,7 +303,7 @@ internal static class FormFields
                 continue;
             }
 
-            if (IsComplex(property.Type) && registry is not null && OwnModelBinder.Of(property, property.Type) is { } binder)
+            if (IsComplex(property.Type) && registry is not null && OwnModelBinder.Of(bound, property.Type) is { } binder)
             {
                 // Only the binder knows which keys it reads (SW2023 for a query parameter): the
                 // form does not send the members the default binder would read.

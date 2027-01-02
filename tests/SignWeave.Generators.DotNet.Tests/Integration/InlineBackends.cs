@@ -2446,6 +2446,168 @@ internal static class InlineBackends
         """;
 
     /// <summary>
+    /// Query and form objects whose class overrides a member of its base, or hides it with
+    /// <c>new</c>: model binding sees the one of the class, with the attributes an override
+    /// inherits, and never what it hides. Every action answers with what it bound.
+    /// </summary>
+    public const string OverriddenMembers = """
+        using System.ComponentModel.DataAnnotations;
+        using Microsoft.AspNetCore.Builder;
+        using Microsoft.AspNetCore.Mvc;
+        using Microsoft.AspNetCore.Mvc.ModelBinding;
+        using Microsoft.Extensions.DependencyInjection;
+
+        namespace Backend;
+
+        public static class Startup
+        {
+            public static void Configure(IServiceCollection services) => services.AddControllers();
+            public static void Map(WebApplication app) { }
+        }
+
+        public class Tenancy { [BindRequired] public virtual int? Tenant { get; set; } [BindNever] public virtual int? Secret { get; set; } public string? Note { get; set; } }
+        public class UserTenancy : Tenancy { public override int? Tenant { get; set; } public override int? Secret { get; set; } public int? Id { get; set; } }
+        public class TeamTenancy : UserTenancy { public override int? Tenant { get; set; } public int? Team { get; set; } }
+
+        public abstract class Period { [Required] public abstract DateOnly? From { get; set; } public abstract DateOnly? To { get; set; } }
+        public class OrderPeriod : Period { public override DateOnly? From { get; set; } public override DateOnly? To { get; set; } }
+
+        public class Sized { public virtual int? Size { get; set; } }
+        public class Measured : Sized { [BindRequired] public override int? Size { get; set; } }
+
+        public class Keyed { [BindRequired] public int? Key { get; set; } public string? Text { get; set; } }
+        public class Loose : Keyed { public new int? Key { get; set; } }
+        public class Looser : Loose { public int? More { get; set; } }
+        public class Worded : Keyed { public new string? Key { get; set; } }
+
+        public class Named { [FromQuery(Name = "q")] public virtual string? Search { get; set; } }
+        public class Renamed : Named { public override string? Search { get; set; } }
+
+        public class Report { public UserTenancy? User { get; set; } public Loose? Loose { get; set; } }
+
+        // Hidden by a member of another type: a derived object, a value over an object.
+        public class Words { public string? Text { get; set; } }
+        public class OrderWords : Words { public int? Customer { get; set; } }
+        public class Search { public Words? Filter { get; set; } public int? Size { get; set; } }
+        public class OrderSearch : Search { public new OrderWords? Filter { get; set; } }
+        public class PriceSearch : Search { public new decimal? Filter { get; set; } }
+
+        // A demanded member of the base that the class does not bind.
+        public class Paging { [BindRequired] public int? Size { get; set; } public int? Page { get; set; } }
+        public class FixedPaging : Paging { public new int Size { get; } = 50; }
+        public class Rented { [BindRequired] public virtual int? Tenant { get; set; } public int? Room { get; set; } }
+        public class Owned : Rented { [BindNever] public override int? Tenant { get; set; } }
+
+        // A member that is read from one text.
+        public record Money(decimal Amount, string Currency) : IParsable<Money>
+        {
+            public static Money Parse(string s, IFormatProvider? provider) => TryParse(s, provider, out var money) ? money : throw new FormatException();
+            public static bool TryParse(string? s, IFormatProvider? provider, out Money result)
+            {
+                var parts = (s ?? "").Split(' ');
+                result = new Money(parts.Length == 2 && decimal.TryParse(parts[0], System.Globalization.CultureInfo.InvariantCulture, out var amount) ? amount : 0, parts[^1]);
+                return parts.Length == 2;
+            }
+        }
+        public class Offer { public virtual Money? Price { get; set; } }
+        public class Deal : Offer { [BindRequired] public override Money? Price { get; set; } }
+        public class Fixed { [BindRequired] public virtual Money? Price { get; set; } }
+        public class Negotiable : Fixed { [BindingBehavior(BindingBehavior.Optional)] public override Money? Price { get; set; } }
+        public class Labelled { public string? Price { get; set; } public string? Note { get; set; } }
+        public class Priced : Labelled { public new Money? Price { get; set; } }
+
+        // A source of its own on the override; a constructor in front of an abstract member.
+        public class Traced { [FromHeader(Name = "trace")] public virtual string? Trace { get; set; } }
+        public class Queried : Traced { [FromQuery] public override string? Trace { get; set; } }
+        public abstract record Row { [BindRequired] public abstract int? Key { get; init; } }
+        public record Line(int? Key) : Row { public override int? Key { get; init; } = Key; }
+
+        // The class demands a member its base has without a demand; a client name on one of the two.
+        public class Lax { public int? Level { get; set; } }
+        [BindRequired] public class Strict : Lax { public int? Id { get; set; } }
+        public class Leased { [SignWeave.ClientRename("Renter")] public virtual int? Tenant { get; set; } public virtual int? Floor { get; set; } }
+        public class Sublet : Leased { public override int? Tenant { get; set; } [SignWeave.ClientRename("Storey")] public override int? Floor { get; set; } }
+
+        // In JSON: what the serializer writes and reads is the member of the class as well.
+        public class Envelope { public object? Data { get; set; } public int Code { get; set; } }
+        public class Envelope<T> : Envelope { public new T? Data { get; set; } }
+        public enum Tint { Red, Green }
+        public class Reading { public int Count { get; set; } public virtual Tint Tint { get; set; } }
+        [System.Text.Json.Serialization.JsonNumberHandling(System.Text.Json.Serialization.JsonNumberHandling.WriteAsString | System.Text.Json.Serialization.JsonNumberHandling.AllowReadingFromString)]
+        public class Written : Reading { [System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter))] public override Tint Tint { get; set; } }
+
+        // Under another name in JSON than the base's: both are on the wire.
+        public class Titled { public string Name { get; set; } = "base"; public int Rank { get; set; } = 3; }
+        public class Retitled : Titled { [System.Text.Json.Serialization.JsonPropertyName("full_name")] public new string? Name { get; set; } = "mine"; }
+        public class Reissued : Retitled { public string? Extra { get; set; } }
+        public class Raw { [System.Text.Json.Serialization.JsonPropertyName("raw")] public object? Data { get; set; } }
+        public class Raw<T> : Raw { public new T? Data { get; set; } }
+
+        // Another default and another demand in a body; two generic levels with the member.
+        public class Listing { public virtual int Size { get; set; } = 20; public virtual string? Order { get; set; } public virtual bool Open { get; set; } = false; }
+        public class LongListing : Listing { public override int Size { get; set; } = 100; public override bool Open { get; set; } = true; }
+        public class OrderedListing : Listing { [Required] public override string? Order { get; set; } }
+        public class Quota { public int? Limit { get; set; } = 5; public virtual int Count { get; set; } }
+        public class OrderQuota : Quota { public override int Count { get; set; } = 3; }
+        public class Numbered { public int Key { get; set; } = 91; }
+        public class Renumbered : Numbered { [System.Text.Json.Serialization.JsonPropertyName("k")] public new int? Key { get; set; } }
+        public class OneOf<T> { public T? Value { get; set; } public int Page { get; set; } = 1; }
+        public class ManyOf<T> : OneOf<T> { public new T[]? Value { get; set; } }
+        public class Ids : ManyOf<int>;
+
+        [ApiController, Route("api/members")]
+        public class MembersController : ControllerBase
+        {
+            [HttpGet("tenancy")] public object Tenancy([FromQuery] Tenancy bound) => bound;
+            [HttpGet("user")] public object UserTenancy([FromQuery] UserTenancy bound) => bound;
+            [HttpGet("team")] public object TeamTenancy([FromQuery] TeamTenancy bound) => bound;
+            [HttpGet("period")] public object Period([FromQuery] OrderPeriod bound) => bound;
+            [HttpGet("sized")] public object Sized([FromQuery] Sized bound) => bound;
+            [HttpGet("measured")] public object Measured([FromQuery] Measured bound) => bound;
+            [HttpGet("keyed")] public object Keyed([FromQuery] Keyed bound) => bound;
+            [HttpGet("loose")] public object Loose([FromQuery] Loose bound) => bound;
+            [HttpGet("looser")] public object Looser([FromQuery] Looser bound) => bound;
+            [HttpGet("worded")] public object Worded([FromQuery] Worded bound) => bound;
+            [HttpGet("renamed")] public object Renamed([FromQuery] Renamed bound) => bound;
+            [HttpPost("user-form")] public object UserForm([FromForm] UserTenancy bound) => bound;
+            [HttpPost("period-form")] public object PeriodForm([FromForm] OrderPeriod bound) => bound;
+            [HttpPost("measured-form")] public object MeasuredForm([FromForm] Measured bound) => bound;
+            [HttpPost("loose-form")] public object LooseForm([FromForm] Loose bound) => bound;
+            [HttpPost("worded-form")] public object WordedForm([FromForm] Worded bound) => bound;
+            [HttpPost("report-form")] public object ReportForm([FromForm] Report bound) => bound;
+
+            [HttpGet("search")] public object Search([FromQuery] Search bound) => bound;
+            [HttpGet("order-search")] public object OrderSearch([FromQuery] OrderSearch bound) => bound;
+            [HttpGet("price-search")] public object PriceSearch([FromQuery] PriceSearch bound) => bound;
+            [HttpGet("paging")] public object Paging([FromQuery] Paging bound) => bound;
+            [HttpGet("fixed-paging")] public object FixedPaging([FromQuery] FixedPaging bound) => bound;
+            [HttpGet("owned")] public object Owned([FromQuery] Owned bound) => bound;
+            [HttpGet("deal")] public object Deal([FromQuery] Deal bound) => bound;
+            [HttpGet("negotiable")] public object Negotiable([FromQuery] Negotiable bound) => bound;
+            [HttpGet("priced")] public object Priced([FromQuery] Priced bound) => bound;
+            [HttpGet("queried")] public object Queried([FromQuery] Queried bound) => bound;
+            [HttpGet("line")] public object Line([FromQuery] Line bound) => bound;
+            [HttpPost("line-form")] public object LineForm([FromForm] Line bound) => bound;
+            [HttpGet("lax")] public object Lax([FromQuery] Lax bound) => bound;
+            [HttpGet("strict")] public object Strict([FromQuery] Strict bound) => bound;
+            [HttpGet("sublet")] public object Sublet([FromQuery] Sublet bound) => bound;
+            [HttpPost("envelope")] public Envelope<Line> Envelope([FromBody] Envelope<Line> body) => new() { Data = body.Data, Code = body.Code + 1 };
+            [HttpPost("reading")] public Reading Reading([FromBody] Reading body) => body;
+            [HttpPost("written")] public Written Written([FromBody] Written body) => body;
+            [HttpGet("retitled")] public Retitled Retitled() => new();
+            [HttpPost("reissued")] public Reissued Reissued([FromBody] Reissued body) => body;
+            [HttpPost("raw")] public Raw<object> Raw([FromBody] Raw<object> body) => body;
+            [HttpPost("listing")] public Listing Listing([FromBody] Listing body) => body;
+            [HttpPost("long-listing")] public LongListing LongListing([FromBody] LongListing body) => body;
+            [HttpPost("ordered-listing")] public OrderedListing OrderedListing([FromBody] OrderedListing body) => body;
+            [HttpPost("order-quota")] public OrderQuota OrderQuota([FromBody] OrderQuota body) => body;
+            [HttpPost("renumbered")] public Renumbered Renumbered([FromBody] Renumbered body) => body;
+            [HttpGet("ids")] public object Ids([FromQuery] Ids bound) => bound;
+            [HttpPost("ids-body")] public Ids IdsBody([FromBody] Ids body) => body;
+        }
+        """;
+
+    /// <summary>
     /// #301: generic types with a nullable member of their type parameter, used with value types
     /// and with a reference type, also where the server puts its own value into the member
     /// (<c>Seeded&lt;T&gt;</c>); generic types that do not use their type parameter, or use it
