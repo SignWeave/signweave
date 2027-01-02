@@ -105,18 +105,20 @@ internal static class AppAuthorizationDetector
             // RequireAuthorization(…) on a route group. Without one nothing is assumed (#266).
             var unknownGroup = found.UnfollowableGroup && found.GroupRequiresAuthorization;
             var plainGroup = found.UnfollowableGroup && !found.GroupRequiresAuthorization;
-            controllers = unknownGroup
+            controllers = unknownGroup || found.IncompleteStartup || found.UnfollowableConvention
                 ? null
                 : found.Conventions.Count == 0
                     ? RequiredAuthorization.None
-                    : Agree(found.Conventions.Select(c => Convention(c, found, compilation)));
+                    // Those of the groups and of the builder add up, and of several MapControllers() each may be the one that is called.
+                    : Strictest(found.Conventions.Select(c => c.NamesPolicies ? RequiredAuthorization.Policy : c.NamesNone ? DefaultPolicy(found) : Convention(c.Call, found, compilation)));
             var readFilters = found.UnreadableFilter ? null : Strictest(found.AuthorizeFilters.Select(read => read(found)));
-            if (plainGroup && controllers is not null && readFilters is not null)
+            // Where something else requires authorization the operations have their 401 already.
+            if (plainGroup && controllers is RequiredAuthorization.None && readFilters is RequiredAuthorization.None)
             {
                 diagnostics.Add(new SignWeaveDiagnostic(
                     DiagnosticCatalog.AppResponseSettingUnreadable,
                     "responses.controllerAuthorization",
-                    "MapControllers() is called on a route group that comes from elsewhere (a parameter, a field), so whether the group requires authorization could not be read. "
+                    "MapControllers() is called on a route group that could not be followed to where it is made, so whether the group requires authorization could not be read. "
                     + "No RequireAuthorization(…) on a route group is seen, so nothing is assumed: the operations without [Authorize] of their own are taken as anonymous, "
                     + "with no 401 or 403 arm from the group, and the TypeScript adapter does not call onUnauthorized for their 401. "
                     + StateIt("controllerAuthorization")));
@@ -127,13 +129,17 @@ internal static class AppAuthorizationDetector
                 if (controllers is null)
                 {
                     unreadable |= UnreadableAuthorization.Conventions;
-                    reasons.Add(unknownGroup
-                        ? "MapControllers() is called on a route group that comes from elsewhere (a parameter, a field), and RequireAuthorization(…) is called on a route group, so the group may require authorization that could not be read."
-                        : "RequireAuthorization(…) is called on the controllers or on the route group they are mapped on, but what it requires could not be read from its arguments (a policy built elsewhere).");
+                    reasons.Add(found.IncompleteStartup
+                        ? "The startup code is too long or nested too deeply to be followed to its end, and RequireAuthorization(…) is called in it, so it may apply to the controllers."
+                        : unknownGroup
+                            ? "MapControllers() is called on a route group that could not be followed to where it is made, and RequireAuthorization(…) is called on a route group, so the group may require authorization that could not be read."
+                            : found.UnfollowableConvention
+                            ? "RequireAuthorization(…) is called on a builder that could not be followed to where it is made, so it may apply to the controllers."
+                            : "RequireAuthorization(…) is called on the controllers or on the route group they are mapped on, but what it requires could not be read from its arguments (a policy built elsewhere).");
                 }
                 else if (plainGroup)
                 {
-                    reasons.Add("MapControllers() is called on a route group that comes from elsewhere (a parameter, a field), so whether the group requires authorization could not be read.");
+                    reasons.Add("MapControllers() is called on a route group that could not be followed to where it is made, so whether the group requires authorization could not be read.");
                 }
                 if (readFilters is null)
                 {
@@ -158,7 +164,7 @@ internal static class AppAuthorizationDetector
 
     private sealed record Findings(
         Compilation Compilation,
-        List<ExpressionSyntax> FallbackPolicies, List<ExpressionSyntax> DefaultPolicies, HashSet<InvocationExpressionSyntax> Conventions)
+        List<ExpressionSyntax> FallbackPolicies, List<ExpressionSyntax> DefaultPolicies, HashSet<ControllerConvention> Conventions)
     {
         /// <summary>The controllers are mapped, in code that runs at startup, on a route group whose origin is not visible.</summary>
         public bool UnfollowableGroup { get; set; }
@@ -168,6 +174,12 @@ internal static class AppAuthorizationDetector
         /// with a group that cannot be followed, authorization is then seen and cannot be read.
         /// </summary>
         public bool GroupRequiresAuthorization { get; set; }
+
+        /// <summary><c>RequireAuthorization(…)</c> is called on a builder that could not be followed and may be that of the controllers.</summary>
+        public bool UnfollowableConvention { get; set; }
+
+        /// <summary>The startup code was not followed to its end: what it requires of the controllers may be behind that.</summary>
+        public bool IncompleteStartup { get; set; }
 
         /// <summary>What each global <c>AuthorizeFilter</c> requires, read once the default policy is known; null for one that cannot be read.</summary>
         public List<Func<Findings, RequiredAuthorization?>> AuthorizeFilters { get; } = [];
@@ -180,49 +192,30 @@ internal static class AppAuthorizationDetector
     {
         var findings = new Findings(compilation, [], [], []);
         var seen = new HashSet<SyntaxNode>();
+        // One model for each file: each reads the code again, which takes long for a large program.
+        var source = new BackendSource(compilation);
+        var running = ServiceRegistrationDetector.ReachableCode(compilation).ToList();
+        foreach (var (_, model) in running)
+            source.Use(model);
         // A route group that cannot be followed counts only where its code runs at startup (#266).
-        var reachable = ServiceRegistrationDetector.ReachableCode(compilation)
-            .GroupBy(r => r.Body.SyntaxTree)
-            .ToDictionary(g => g.Key, g => g.Select(r => r.Body.Span).ToList());
+        var conventions = new ControllerConventions(compilation, source, running);
 
         foreach (var tree in compilation.SyntaxTrees)
         {
-            var semanticModel = compilation.GetSemanticModel(tree);
-            var invocations = tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>().ToList();
-            // group.RequireAuthorization(…) as a statement of its own, by the variable it is called on.
-            var onLocals = invocations
-                .Where(i => i.Expression is MemberAccessExpressionSyntax { Name.Identifier.ValueText: "RequireAuthorization", Expression: IdentifierNameSyntax })
-                .Select(i => (Invocation: i, Local: semanticModel.GetSymbolInfo(((MemberAccessExpressionSyntax)i.Expression).Expression).Symbol as ILocalSymbol))
-                .Where(x => x.Local is not null)
-                .ToLookup<(InvocationExpressionSyntax Invocation, ILocalSymbol? Local), ISymbol, InvocationExpressionSyntax>(x => x.Local!, x => x.Invocation, SymbolEqualityComparer.Default);
-
-            foreach (var invocation in invocations)
+            var semanticModel = source.ModelOf(tree.GetRoot()) ?? compilation.GetSemanticModel(tree);
+            foreach (var invocation in tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>())
             {
                 if (invocation.Expression is not MemberAccessExpressionSyntax member)
                     continue;
 
                 var arguments = invocation.ArgumentList.Arguments;
-                if (member.Name.Identifier.ValueText == "RequireAuthorization"
-                    && semanticModel.GetTypeInfo(member.Expression).Type is { Name: "RouteGroupBuilder" }
-                    && HubRouteDetector.Runs(invocation, reachable))
-                {
-                    findings.GroupRequiresAuthorization = true;
-                }
                 switch (member.Name.Identifier.ValueText)
                 {
-                    // The controllers are mapped on something: a route group hands its
-                    // conventions down to them.
-                    case "MapControllers" or "MapDefaultControllerRoute" or "MapControllerRoute" or "MapAreaControllerRoute":
-                        ReadGroup(member.Expression, semanticModel, onLocals, findings, HubRouteDetector.Runs(invocation, reachable));
-                        break;
                     case "SetFallbackPolicy" when arguments.Count == 1:
                         findings.FallbackPolicies.Add(arguments[0].Expression);
                         break;
                     case "SetDefaultPolicy" when arguments.Count == 1:
                         findings.DefaultPolicies.Add(arguments[0].Expression);
-                        break;
-                    case "RequireAuthorization" when IsOnControllers(member.Expression, semanticModel):
-                        findings.Conventions.Add(invocation);
                         break;
                     default:
                         if (AppResponsesDetector.ConfiguresMvcOptions(member, invocation, semanticModel))
@@ -253,6 +246,12 @@ internal static class AppAuthorizationDetector
             }
         }
 
+        findings.Conventions.UnionWith(conventions.Found);
+        findings.GroupRequiresAuthorization = conventions.GroupRequiresAuthorization;
+        findings.UnfollowableConvention = conventions.UnfollowableConvention;
+        findings.IncompleteStartup = conventions.IsIncomplete;
+        // A builder that may be a group is one in doubt only where a group requires authorization.
+        findings.UnfollowableGroup = conventions.UnfollowableGroup || (conventions.UnfollowableBuilder && findings.GroupRequiresAuthorization);
         return findings;
     }
 
@@ -345,85 +344,6 @@ internal static class AppAuthorizationDetector
     {
         var all = values.ToList();
         return all.Any(v => v is null) ? null : all.Select(v => v!.Value).DefaultIfEmpty(RequiredAuthorization.None).Max();
-    }
-
-    /// <summary>
-    /// Whether the receiver of <c>RequireAuthorization</c> is what <c>MapControllers()</c> (or a
-    /// controller route mapping) returned: in the same chain, or through a local variable.
-    /// </summary>
-    private static bool IsOnControllers(ExpressionSyntax receiver, SemanticModel semanticModel)
-    {
-        for (var hops = 0; hops < 16; hops++)
-        {
-            switch (receiver)
-            {
-                case ParenthesizedExpressionSyntax parenthesized:
-                    receiver = parenthesized.Expression;
-                    break;
-                case InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax member }:
-                    if (member.Name.Identifier.ValueText is "MapControllers" or "MapDefaultControllerRoute" or "MapControllerRoute" or "MapAreaControllerRoute")
-                        return true;
-                    receiver = member.Expression;
-                    break;
-                case IdentifierNameSyntax identifier
-                    when semanticModel.GetSymbolInfo(identifier).Symbol is ILocalSymbol { DeclaringSyntaxReferences: [var declaration] }
-                        && declaration.GetSyntax() is VariableDeclaratorSyntax { Initializer.Value: { } initializer }
-                        && initializer.SyntaxTree == semanticModel.SyntaxTree:
-                    receiver = initializer;
-                    break;
-                default:
-                    return false;
-            }
-        }
-        return false;
-    }
-
-    /// <summary>
-    /// Reads what <c>MapControllers()</c> is called on: every <c>RequireAuthorization(…)</c> in
-    /// that chain, through local variables and on them, is a convention of the controllers
-    /// (<c>app.MapGroup("api").RequireAuthorization().MapControllers()</c>). A route group that
-    /// comes from where it cannot be followed is noted, where the call runs at startup
-    /// (<paramref name="runs"/>): a helper nobody calls maps nothing.
-    /// </summary>
-    private static void ReadGroup(
-        ExpressionSyntax receiver, SemanticModel semanticModel, ILookup<ISymbol, InvocationExpressionSyntax> onLocals, Findings findings, bool runs)
-    {
-        for (var hops = 0; hops < 32; hops++)
-        {
-            switch (receiver)
-            {
-                case ParenthesizedExpressionSyntax parenthesized:
-                    receiver = parenthesized.Expression;
-                    break;
-                case InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax member } invocation:
-                    if (member.Name.Identifier.ValueText == "RequireAuthorization")
-                        findings.Conventions.Add(invocation);
-                    receiver = member.Expression;
-                    break;
-                case IdentifierNameSyntax identifier:
-                    var symbol = semanticModel.GetSymbolInfo(identifier).Symbol;
-                    if (symbol is ILocalSymbol local)
-                    {
-                        foreach (var convention in onLocals[local])
-                            findings.Conventions.Add(convention);
-                        if (local.DeclaringSyntaxReferences is [var declaration]
-                            && declaration.GetSyntax() is VariableDeclaratorSyntax { Initializer.Value: { } initializer }
-                            && initializer.SyntaxTree == semanticModel.SyntaxTree)
-                        {
-                            receiver = initializer;
-                            break;
-                        }
-                    }
-
-                    // The application itself (WebApplication, IEndpointRouteBuilder) carries no
-                    // conventions. A group that is a parameter or a field does, unseen.
-                    if (runs && semanticModel.GetTypeInfo(identifier).Type is { Name: "RouteGroupBuilder" })
-                        findings.UnfollowableGroup = true;
-                    return;
-                default:
-                    return;
-            }
-        }
     }
 
     // ── What a policy requires; null when it cannot be read ──

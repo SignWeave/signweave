@@ -4,7 +4,7 @@ using SignWeave.Tests.Shared;
 namespace SignWeave.Generators.TypeScript.Tests.Integration;
 
 /// <summary>
-/// #266: controllers mapped by a helper on a route group it is given, with no authorization in
+/// #266: controllers mapped by a helper on a route group from a dictionary, with no authorization in
 /// sight (<see cref="InlineBackends.GroupHelper"/>). The server answers without a token, so the
 /// operation is anonymous, has no 401 arm, and returns its body, whether the helper is called or not.
 /// </summary>

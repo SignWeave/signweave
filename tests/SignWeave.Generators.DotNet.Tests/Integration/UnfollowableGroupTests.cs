@@ -4,7 +4,7 @@ using Xunit;
 namespace SignWeave.Generators.DotNet.Tests.Integration;
 
 /// <summary>
-/// #266: controllers mapped by a helper on a route group it is given, with no authorization in
+/// #266: controllers mapped by a helper on a route group from an indexer, with no authorization in
 /// sight. The server answers without a token; the client agrees: no 401 or 403 arm, the method
 /// returns its body. Never called, the helper says nothing; called, it is reported (<c>SW2009</c>)
 /// without an assumption.

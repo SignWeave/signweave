@@ -31,6 +31,7 @@ public sealed class AppWideResponseTests
     {
         var compilation = Compile(library, $$"""
             using System;
+            using System.Linq;
             using Microsoft.AspNetCore.Authorization;
             using Microsoft.AspNetCore.Builder;
             using Microsoft.AspNetCore.Http;
@@ -38,7 +39,9 @@ public sealed class AppWideResponseTests
             using Microsoft.AspNetCore.Mvc;
             using Microsoft.AspNetCore.Mvc.Authorization;
             using Microsoft.AspNetCore.Routing;
+            using Microsoft.Extensions.Configuration;
             using Microsoft.Extensions.DependencyInjection;
+            using Microsoft.Extensions.Hosting;
 
             namespace Test;
 
@@ -72,7 +75,10 @@ public sealed class AppWideResponseTests
     }
 
     private static Microsoft.CodeAnalysis.CSharp.CSharpCompilation Compile(string? library, string source)
-        => library is null ? CompilationFixture.Build(source) : CompilationFixture.BuildWithProjectReference(library, source);
+        => library is not null
+            ? CompilationFixture.BuildWithProjectReference(library, source)
+            : CompilationFixture.Build("").RemoveAllSyntaxTrees().AddSyntaxTrees( // C# 14 for extension blocks.
+                Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(source, new Microsoft.CodeAnalysis.CSharp.CSharpParseOptions(Microsoft.CodeAnalysis.CSharp.LanguageVersion.CSharp14)));
 
     /// <summary>The arms of an operation as <c>status:Body</c>, <c>?</c> behind an optional body.</summary>
     /// <remarks>
@@ -301,7 +307,8 @@ public sealed class AppWideResponseTests
     [InlineData("var controllers = app.MapControllers(); controllers.RequireAuthorization();")]
     [InlineData("app.MapControllers().RequireAuthorization(p => p.RequireAuthenticatedUser());")]
     [InlineData("app.MapControllers().RequireAuthorization(new AuthorizeAttribute());")]
-    [InlineData("app.MapDefaultControllerRoute().RequireAuthorization();")]
+    [InlineData("app.MapDefaultControllerRoute(); app.MapControllers().RequireAuthorization();")]
+    [InlineData("app.MapGroup(\"api\").RequireAuthorization().MapDefaultControllerRoute();")]
     public void RequireAuthorization_On_The_Controllers_Derives_401(string setup)
     {
         var result = Extract(setup);
@@ -309,6 +316,17 @@ public sealed class AppWideResponseTests
         Assert.Equal(["200:Order", "401"], Arms(result, "Plain"));
         Assert.Equal(["200:Order"], Arms(result, "Open"));
         Assert.Equal(["200:Order", "401", "403"], Arms(result, "Admin"));
+        Assert.Empty(Unreadable(result));
+    }
+
+    [Theory]
+    [InlineData("app.MapDefaultControllerRoute().RequireAuthorization();")]
+    [InlineData("app.MapControllers(); app.MapAreaControllerRoute(\"admin\", \"Admin\", \"admin/{controller}/{action}\").RequireAuthorization(\"staff\");")]
+    public void RequireAuthorization_On_A_Conventional_Route_Says_Nothing_About_The_Actions_With_A_Route_Of_Their_Own(string setup)
+    {
+        var result = Extract(setup);
+
+        Assert.Equal(["200:Order"], Arms(result, "Plain"));
         Assert.Empty(Unreadable(result));
     }
 
@@ -357,11 +375,285 @@ public sealed class AppWideResponseTests
         Assert.Empty(Unreadable(result));
     }
 
-    [Fact]
-    public void Controllers_Mapped_On_A_Route_Group_That_Cannot_Be_Followed_Warn()
+    private const string Group = "private static RouteGroupBuilder Api(this IEndpointRouteBuilder e) => e.MapGroup(\"api\").RequireAuthorization();";
+
+    /// <summary>
+    /// Controllers on a group a method of the backend returns, secures or is given (#475). The
+    /// routing answers all of them with 401; <c>ControllerGroupTests</c> asks a hosted backend.
+    /// </summary>
+    [Theory]
+    // The method returns the group.
+    [InlineData("app.Api().MapControllers();", Group, "401")]
+    [InlineData("var api = app.Api(); api.MapControllers();", Group, "401")]
+    [InlineData("Api(app).MapControllers();", Group, "401")]
+    [InlineData("app.Api().MapGroup(\"v1\").WithTags(\"v1\").MapControllers();", Group, "401")]
+    [InlineData("app.Api().MapControllers();", "private static RouteGroupBuilder Api(this WebApplication e) { var g = e.MapGroup(\"api\"); g.RequireAuthorization(\"staff\"); return g; }", "401,403")]
+    [InlineData("app.Api().MapControllers();", "private static IEndpointRouteBuilder Api(this IEndpointRouteBuilder e) { return e.MapGroup(\"api\").RequireAuthorization(); }", "401")]
+    [InlineData("app.Outer().MapControllers();", "private static RouteGroupBuilder Outer(this IEndpointRouteBuilder e) => e.Api().MapGroup(\"v1\");\n" + Group, "401")]
+    [InlineData("RouteGroupBuilder Local() => app.MapGroup(\"api\").RequireAuthorization(); Local().MapControllers();", "", "401")]
+    [InlineData("RouteGroupBuilder api; api = app.Api(); api.MapControllers();", Group, "401")]
+    // The method secures what it is given.
+    [InlineData("app.MapGroup(\"api\").Secured().MapControllers();", "private static RouteGroupBuilder Secured(this RouteGroupBuilder g) => g.RequireAuthorization();", "401")]
+    [InlineData("app.MapGroup(\"api\").Secured().MapControllers();", "private static T Secured<T>(this T g) where T : IEndpointConventionBuilder { g.RequireAuthorization(); return g; }", "401")]
+    [InlineData("var g = app.MapGroup(\"api\"); Secure(g); g.MapControllers();", "private static void Secure(RouteGroupBuilder g) { g.WithTags(\"x\").RequireAuthorization(); }", "401")]
+    [InlineData("var g = app.MapGroup(\"api\"); Outer(g); g.MapControllers();", "private static void Outer(RouteGroupBuilder g) => Inner(2, g); private static void Inner(int n, RouteGroupBuilder g) => g.RequireAuthorization();", "401")]
+    [InlineData("app.MapControllers().Secured();", "private static void Secured(this IEndpointConventionBuilder e) => e.RequireAuthorization();", "401")]
+    [InlineData("var c = app.MapControllers(); Secured(c);", "private static void Secured(IEndpointConventionBuilder e) => e.RequireAuthorization();", "401")]
+    [InlineData("app.Mapped().RequireAuthorization();", "private static ControllerActionEndpointConventionBuilder Mapped(this IEndpointRouteBuilder e) => e.MapControllers();", "401")]
+    // The method maps the controllers on what it is given.
+    [InlineData("Map(app.MapGroup(\"api\").RequireAuthorization());", "private static void Map(RouteGroupBuilder g) => g.MapControllers();", "401")]
+    [InlineData("Map(app.MapGroup(\"api\").RequireAuthorization());", "private static void Map(IEndpointRouteBuilder e) { e.MapControllers(); }", "401")]
+    [InlineData("Map(app.Api());", "private static void Map(IEndpointRouteBuilder e) { e.MapControllers(); }\n" + Group, "401")]
+    [InlineData("Map(app.MapGroup(\"api\"));", "private static void Map(RouteGroupBuilder g) { g.RequireAuthorization(); g.MapControllers(); }", "401")]
+    // In the code itself, where the chain is not one expression.
+    [InlineData("var g = app.MapGroup(\"api\"); g.WithTags(\"x\").RequireAuthorization(); g.MapControllers();", "", "401")]
+    [InlineData("var g = app.MapGroup(\"api\"); var same = g.WithTags(\"x\"); same.RequireAuthorization(); g.MapControllers();", "", "401")]
+    [InlineData("((IEndpointRouteBuilder)app.MapGroup(\"api\").RequireAuthorization()).MapControllers();", "", "401")]
+    // The same as extension methods, and what the caller does with the result.
+    [InlineData("app.MapGroup(\"api\").RequireAuthorization().Map();", "private static void Map(this IEndpointRouteBuilder e) => e.MapControllers();", "401")]
+    [InlineData("app.MapGroup(\"api\").RequireAuthorization().Outer();", "private static void Outer(this IEndpointRouteBuilder e) => e.Inner(); private static void Inner(this IEndpointRouteBuilder e) => e.MapControllers();", "401")]
+    [InlineData("app.MapApi().RequireAuthorization();", "private static RouteGroupBuilder MapApi(this IEndpointRouteBuilder e) { var g = e.MapGroup(\"api\"); g.MapControllers(); return g; }", "401")]
+    [InlineData("var api = MapApi(app.MapGroup(\"api\")); api.RequireAuthorization();", "private static RouteGroupBuilder MapApi(RouteGroupBuilder g) { g.MapControllers(); return g; }", "401")]
+    [InlineData("app.Mapped().RequireAuthorization();", "private static ControllerActionEndpointConventionBuilder Mapped(this IEndpointRouteBuilder e) { var c = e.MapControllers(); c.WithTags(\"x\"); return c; }", "401")]
+    // An extension block.
+    [InlineData("app.MapGroup(\"api\").Secured().MapControllers();", "extension(RouteGroupBuilder g) { public RouteGroupBuilder Secured() => g.RequireAuthorization(); }", "401")]
+    [InlineData("app.MapGroup(\"api\").RequireAuthorization().Map();", "extension(IEndpointRouteBuilder e) { public void Map() { e.MapControllers(); } }", "401")]
+    [InlineData("app.Api.MapControllers();", "extension(IEndpointRouteBuilder e) { public RouteGroupBuilder Api => e.MapGroup(\"api\").RequireAuthorization(); }", "401")]
+    [InlineData("Secured(app.MapGroup(\"api\")).MapControllers();", "extension(RouteGroupBuilder g) { public RouteGroupBuilder Secured() => g.RequireAuthorization(); }", "401")]
+    // A variable that is assigned again, also a parameter.
+    [InlineData("var g = app.MapGroup(\"api\").RequireAuthorization(); g = g.MapGroup(\"v1\"); g.MapControllers();", "", "401")]
+    [InlineData("var g = app.MapGroup(\"api\").RequireAuthorization(); g = g.MapGroup(\"a\"); g = g.MapGroup(\"b\"); g = g.MapGroup(\"c\"); g.MapControllers();", "", "401")]
+    [InlineData("Map(app.MapGroup(\"api\"));", "private static void Map(RouteGroupBuilder g) { g = g.MapGroup(\"v1\").RequireAuthorization(); g.MapControllers(); }", "401")]
+    [InlineData("foreach (var part in new[] { \"a\", \"b\" }) { var g = app.MapGroup(part); g.RequireAuthorization(); g.MapControllers(); }", "", "401")]
+    // A field, a property, a constructor, an object that is passed on.
+    [InlineData("Routes.MapApi(app.MapGroup(\"api\").RequireAuthorization());", "public static class Routes { private static RouteGroupBuilder? _group; public static void MapApi(RouteGroupBuilder group) { _group = group; Map(); } private static void Map() => _group!.MapControllers(); }", "401")]
+    [InlineData("new Routes(app.MapGroup(\"api\").RequireAuthorization()).Map();", "public sealed class Routes(IEndpointRouteBuilder e) { public void Map() => e.MapControllers(); }", "401")]
+    [InlineData("new Routes(app).Map();", "public class Base(RouteGroupBuilder g) { public void Map() => g.MapControllers(); } public sealed class Routes(IEndpointRouteBuilder e) : Base(e.MapGroup(\"api\").RequireAuthorization());", "401")]
+    [InlineData("new Routes(app).Map();", "public class Base { private readonly RouteGroupBuilder _g; public Base(RouteGroupBuilder g) { _g = g; } public void Map() => _g.MapControllers(); } public sealed class Routes : Base { public Routes(IEndpointRouteBuilder e) : base(e.MapGroup(\"api\").RequireAuthorization()) { } }", "401")]
+    [InlineData("var c = new Context(app.MapGroup(\"api\").RequireAuthorization()); c.Api.MapControllers();", "public sealed record Context(RouteGroupBuilder Api);", "401")]
+    [InlineData("var c = new Context { Api = app.MapGroup(\"api\").RequireAuthorization() }; c.Api.MapControllers();", "public sealed class Context { public RouteGroupBuilder? Api { get; set; } }", "401")]
+    [InlineData("Routes.App = app; Routes.Api.MapControllers();", "public static class Routes { public static WebApplication? App; private static RouteGroupBuilder? _api; public static RouteGroupBuilder Api => _api ??= App!.MapGroup(\"api\").RequireAuthorization(); }", "401")]
+    // A lambda, a delegate, a local function.
+    [InlineData("app.Group(\"api\", g => g.MapControllers());", "private static void Group(this IEndpointRouteBuilder e, string prefix, Action<RouteGroupBuilder> map) => map(e.MapGroup(prefix).RequireAuthorization());", "401")]
+    [InlineData("app.Group(\"a\", a => a.Group(\"b\", b => b.MapControllers()));", "private static void Group(this IEndpointRouteBuilder e, string prefix, Action<RouteGroupBuilder> map) { var g = e.MapGroup(prefix); if (prefix == \"a\") g.RequireAuthorization(); map(g); }", "401")]
+    [InlineData("Apply(app.MapGroup(\"api\"), Secure).MapControllers();", "private static RouteGroupBuilder Apply(RouteGroupBuilder g, Func<RouteGroupBuilder, RouteGroupBuilder> with) => with(g); private static RouteGroupBuilder Secure(RouteGroupBuilder g) => g.RequireAuthorization();", "401")]
+    [InlineData("var g = app.MapGroup(\"api\"); void Secure() => g.RequireAuthorization(); Secure(); g.MapControllers();", "", "401")]
+    [InlineData("app.UseEndpoints(e => { var g = e.MapGroup(\"api\"); g.RequireAuthorization(); g.MapControllers(); });", "", "401")]
+    // An interface, an abstract method.
+    [InlineData("foreach (var module in new IModule[] { new Api(), new Health() }) module.Map(app);", "public interface IModule { void Map(IEndpointRouteBuilder e); } public sealed class Api : IModule { public void Map(IEndpointRouteBuilder e) => e.MapGroup(\"api\").RequireAuthorization().MapControllers(); } public sealed class Health : IModule { public void Map(IEndpointRouteBuilder e) => e.MapGet(\"/health\", () => \"ok\"); }", "401")]
+    [InlineData("new Api().Map(app);", "public abstract class Module { protected abstract RouteGroupBuilder Group(IEndpointRouteBuilder e); public void Map(IEndpointRouteBuilder e) => Group(e).MapControllers(); } public sealed class Api : Module { protected override RouteGroupBuilder Group(IEndpointRouteBuilder e) => e.MapGroup(\"api\").RequireAuthorization(); }", "401")]
+    // One of several: what may apply does.
+    [InlineData("app.Api(DateTime.Now.Year > 1).MapControllers();", "private static IEndpointRouteBuilder Api(this IEndpointRouteBuilder e, bool on) { if (on) return e.MapGroup(\"api\").RequireAuthorization(); return e; }", "401")]
+    [InlineData("IEndpointRouteBuilder g = DateTime.Now.Year > 1 ? app : app.MapGroup(\"api\").RequireAuthorization(); g.MapControllers();", "", "401")]
+    [InlineData("Map(app, app.MapGroup(\"api\").RequireAuthorization());", "private static void Map(IEndpointRouteBuilder e, RouteGroupBuilder? g = null) => (g ?? e).MapControllers();", "401")]
+    [InlineData("var c = app.MapControllers(); if (DateTime.Now.Year > 1) c.AllowAnonymous(); c.RequireAuthorization();", "", "401")]
+    // A tuple, an out argument, a list that a method fills.
+    [InlineData("var (api, _) = Groups(app); api.MapControllers();", "private static (RouteGroupBuilder, RouteGroupBuilder) Groups(IEndpointRouteBuilder e) => (e.MapGroup(\"api\").RequireAuthorization(), e.MapGroup(\"open\"));", "401")]
+    [InlineData("Map((app.MapGroup(\"api\").RequireAuthorization(), 1));", "private static void Map((RouteGroupBuilder Group, int Version) api) => api.Group.MapControllers();", "401")]
+    [InlineData("Make(app, out var api); api.MapControllers();", "private static void Make(IEndpointRouteBuilder e, out RouteGroupBuilder group) => group = e.MapGroup(\"api\").RequireAuthorization();", "401")]
+    // Conventions add up, and a policy's name can come through a parameter.
+    [InlineData("app.Api().MapControllers().RequireAuthorization(\"staff\");", "private static RouteGroupBuilder Api(this IEndpointRouteBuilder e) => e.MapGroup(\"api\").RequireAuthorization();", "401,403")]
+    [InlineData("app.Api(\"staff\").MapControllers();", "private static RouteGroupBuilder Api(this IEndpointRouteBuilder e, string policy) => e.MapGroup(\"api\").RequireAuthorization(policy);", "401,403")]
+    public void A_Group_Is_Followed_Through_The_Methods_Of_The_Backend(string setup, string helpers, string derived)
     {
-        // The group comes from elsewhere: whether it requires authorization is not visible here.
-        var result = Extract("Map(app.MapGroup(\"api\").RequireAuthorization());", helpers: "private static void Map(RouteGroupBuilder group) => group.MapControllers();");
+        var result = Extract(setup, helpers: helpers);
+
+        Assert.Equal(["200:Order", .. derived.Split(',')], Arms(result, "Plain"));
+        Assert.Equal(["200:Order"], Arms(result, "Open"));
+        Assert.Empty(Unreadable(result));
+    }
+
+    [Theory]
+    // No authorization anywhere.
+    [InlineData("app.Api().MapControllers();", "private static RouteGroupBuilder Api(this IEndpointRouteBuilder e) => e.MapGroup(\"api\");")]
+    [InlineData("Map(app);", "private static void Map(IEndpointRouteBuilder e) { e.MapControllers(); }")]
+    [InlineData("Map(app.MapGroup(\"api\"));", "private static void Map(RouteGroupBuilder g) => g.MapControllers();")]
+    // The authorization is that of another group or of another endpoint.
+    [InlineData("var api = app.MapGroup(\"api\"); api.MapGroup(\"admin\").RequireAuthorization(); api.MapControllers();", "")]
+    [InlineData("var api = app.MapGroup(\"api\"); var admin = api.MapGroup(\"admin\"); Secure(admin); api.MapControllers();", "private static void Secure(RouteGroupBuilder g) => g.RequireAuthorization();")]
+    [InlineData("var api = app.MapGroup(\"api\"); api.MapGet(\"/health\", () => \"ok\").RequireAuthorization(); api.MapControllers();", "")]
+    [InlineData("app.Api().MapGet(\"/health\", () => \"ok\"); app.MapControllers();", Group)]
+    [InlineData("Health(app.MapGroup(\"health\").RequireAuthorization()); app.MapControllers();", "private static void Health(RouteGroupBuilder g) => g.MapGet(\"/\", () => \"ok\");")]
+    // The authorization is on a path the program does not take.
+    [InlineData("app.Admin(true).MapControllers();", "private static IEndpointRouteBuilder Admin(this IEndpointRouteBuilder e, bool on) { if (!on) return e; e.MapGroup(\"admin\").RequireAuthorization().MapGet(\"/stats\", () => 1); return e; }")]
+    [InlineData("app.MapGroup(\"api\").Tagged().MapControllers();", "extension(RouteGroupBuilder g) { public RouteGroupBuilder Tagged() => g.WithTags(\"x\"); public RouteGroupBuilder Secured() => g.RequireAuthorization(); }")]
+    [InlineData("app.Api().MapControllers();", "private static RouteGroupBuilder Api(this IEndpointRouteBuilder e, bool secured = false) { var g = e.MapGroup(\"api\"); if (secured) g.RequireAuthorization(); return g; }")]
+    [InlineData("app.Api().MapControllers();", "private static RouteGroupBuilder Api(this IEndpointRouteBuilder e, string? policy = null) { var g = e.MapGroup(\"api\"); if (policy is not null) g.RequireAuthorization(policy); return g; }")]
+    [InlineData("var g = app.MapGroup(\"api\"); g.MapControllers(); g = app.MapGroup(\"admin\").RequireAuthorization(); g.MapGet(\"/\", () => \"ok\");", "")]
+    [InlineData("var g = app.MapGroup(\"api\"); void Secure() => g.RequireAuthorization(); g.MapControllers();", "")]
+    [InlineData("app.MapControllers();", "private static class Unused { public static void Map(WebApplication app) => app.MapGroup(\"api\").RequireAuthorization().MapControllers(); }")]
+    [InlineData("Base m = new Derived(); m.Group(app).MapControllers();", "public class Base { public virtual RouteGroupBuilder Group(IEndpointRouteBuilder e) => e.MapGroup(\"api\").RequireAuthorization(); } public sealed class Derived : Base { public override RouteGroupBuilder Group(IEndpointRouteBuilder e) => e.MapGroup(\"api\"); }")]
+    [InlineData("Nest(app, 2); app.MapGroup(\"admin\").RequireAuthorization();", "private static void Nest(IEndpointRouteBuilder e, int depth) { if (depth > 0) Nest(e.MapGroup(\"x\"), depth - 1); else e.MapControllers(); }")]
+    [InlineData("var (api, admin) = Groups(app); api.MapControllers(); admin.RequireAuthorization();", "private static (RouteGroupBuilder Api, RouteGroupBuilder Admin) Groups(IEndpointRouteBuilder e) => (e.MapGroup(\"api\"), e.MapGroup(\"admin\"));")]
+    // AllowAnonymous() wins over it.
+    [InlineData("app.MapGroup(\"api\").RequireAuthorization().MapGroup(\"open\").AllowAnonymous().MapControllers();", "")]
+    [InlineData("app.MapControllers().RequireAuthorization().AllowAnonymous();", "")]
+    public void A_Group_Without_Authorization_Of_Its_Own_Derives_Nothing_And_Does_Not_Warn(string setup, string helpers)
+    {
+        var result = Extract(setup, helpers: helpers);
+
+        Assert.Equal(["200:Order"], Arms(result, "Plain"));
+        Assert.Null(Requires(result, "Plain"));
+        Assert.Empty(Unreadable(result));
+    }
+
+    [Theory]
+    [InlineData("var mode = app.Configuration[\"Mode\"] ?? \"none\"; var c = app.MapControllers(); if (mode == \"jwt\") c.RequireAuthorization();")]
+    [InlineData("var on = false; if (app.Environment.IsProduction()) on = app.Configuration.GetValue<bool>(\"On\"); var c = app.MapControllers(); if (on) c.RequireAuthorization();")]
+    [InlineData("var on = app.Environment.IsDevelopment() ? false : app.Configuration.GetValue<bool>(\"On\"); var c = app.MapControllers(); if (on) c.RequireAuthorization();")]
+    [InlineData("var c = app.MapControllers(); if (IsOn(app.Configuration)) c.RequireAuthorization();")]
+    [InlineData("var on = false; bool.TryParse(app.Configuration[\"On\"], out on); var c = app.MapControllers(); if (on) c.RequireAuthorization();")]
+    [InlineData("var on = false; on |= app.Environment.IsProduction(); var c = app.MapControllers(); if (on) c.RequireAuthorization();")]
+    [InlineData("var auth = app.Configuration.GetSection(\"Auth\").Get<Auth>() ?? new Auth(); var c = app.MapControllers(); if (auth.On) c.RequireAuthorization();")]
+    [InlineData("var auth = new Auth(); app.Configuration.GetSection(\"Auth\").Bind(auth); var c = app.MapControllers(); if (auth.On) c.RequireAuthorization();")]
+    [InlineData("var count = 0; foreach (var p in app.Configuration.GetSection(\"Auth\").GetChildren()) count++; var c = app.MapControllers(); if (count != 0) c.RequireAuthorization();")]
+    [InlineData("var on = false; try { on = bool.Parse(app.Configuration[\"On\"]!); } catch (FormatException) { } var c = app.MapControllers(); if (on) c.RequireAuthorization();")]
+    [InlineData("Features.Load(app.Configuration); var c = app.MapControllers(); if (Features.On) c.RequireAuthorization();")]
+    [InlineData("var on = app.Configuration[\"Mode\"] switch { \"none\" => false, var m => m!.Length > 0 }; var c = app.MapControllers(); if (on) c.RequireAuthorization();")]
+    public void Authorization_Behind_A_Setting_Is_Assumed(string setup)
+    {
+        // The setting may switch it on: a value the code starts from does not decide.
+        const string Helpers = """
+            private static bool IsOn(IConfiguration c) { var v = c["On"]; if (string.IsNullOrEmpty(v)) return false; return bool.Parse(v); }
+            public sealed class Auth { public bool On { get; set; } = false; }
+            public static class Features { public static bool On { get; private set; } = false; public static void Load(IConfiguration c) { if (c["On"] is { } v) On = bool.Parse(v); } }
+            """;
+
+        var result = Extract(setup, helpers: Helpers);
+
+        Assert.Equal(["200:Order", "401"], Arms(result, "Plain"));
+        Assert.Empty(Unreadable(result));
+    }
+
+    [Fact]
+    public void Startup_Code_That_Is_Not_Followed_To_Its_End_Warns_Where_It_Requires_Authorization()
+    {
+        // Every step calls the next one twice: more calls than are followed.
+        static string Steps(string last) => string.Concat(Enumerable.Range(0, 20).Select(i => $"private static void S{i}(WebApplication app, int n) {{ S{i + 1}(app, n * 2); S{i + 1}(app, n * 2 + 1); }} ")) + $"private static void S20(WebApplication app, int n) {{ app.MapGet(\"/s\" + n, () => n){last}; }}";
+
+        var result = Extract("S0(app, 1); app.MapGroup(\"api\").RequireAuthorization().MapControllers();", helpers: Steps(""));
+        var warning = Assert.Single(result.Diagnostics, d => d.Code == "SW2009");
+
+        Assert.Contains("too long or nested too deeply", warning.Message, StringComparison.Ordinal);
+        Assert.Equal(["200:Order", "401", "403"], Arms(result, "Plain"));
+        // Nothing of it requires authorization: nothing is in doubt.
+        Assert.Empty(Unreadable(Extract("S0(app, 1); app.MapControllers();", helpers: Steps(""))));
+    }
+
+    [Fact]
+    public void A_Backend_With_A_Class_For_Each_Endpoint_Is_Followed_To_Its_End()
+    {
+        // 1,200 classes with three helpers on two secured groups: many calls, but each only a few times.
+        const int Classes = 1_200;
+        var helpers = """
+            public interface IEndpoint { void Map(IEndpointRouteBuilder app); }
+            private static void MapAll(WebApplication app, IEndpointRouteBuilder group) { foreach (var e in app.Services.GetServices<IEndpoint>()) e.Map(group); }
+            private static RouteHandlerBuilder Guarded(RouteHandlerBuilder b) => Described(b.RequireAuthorization("staff"));
+            private static RouteHandlerBuilder Documented(RouteHandlerBuilder b) => Described(b.WithSummary("s"));
+            private static RouteHandlerBuilder Described(RouteHandlerBuilder b) => b.WithDescription("d");
+            """ + string.Concat(Enumerable.Range(0, Classes).Select(i => $"public sealed class E{i} : IEndpoint {{ public void Map(IEndpointRouteBuilder app) => Described(Documented(Guarded(app.MapPost(\"/e{i}\", () => {i})))); }} "));
+
+        var result = Extract("MapAll(app, app.MapGroup(\"/v1\").RequireAuthorization()); MapAll(app, app.MapGroup(\"/v2\").RequireAuthorization()); app.MapControllers();", helpers: helpers);
+
+        Assert.Empty(Unreadable(result));
+        Assert.Equal(["200:Order"], Arms(result, "Plain"));
+    }
+
+    [Fact]
+    public void The_Handlers_Of_A_Secured_Group_Are_Not_Startup_Code()
+    {
+        // 40 endpoints with five layers behind each, every method of which calls four of the next one.
+        const int Layers = 5, Services = 8;
+        var services = string.Concat(Enumerable.Range(0, Layers).SelectMany(l => Enumerable.Range(0, Services).Select(s =>
+            $"public sealed class S{l}_{s} {{ public int Run(int id, System.Threading.CancellationToken ct) => id"
+            + (l + 1 < Layers ? string.Concat(Enumerable.Range(0, 4).Select(n => $" + new S{l + 1}_{(s + n) % Services}().Run(id, ct)")) : "") + "; }\n")));
+        var endpoints = string.Concat(Enumerable.Range(0, 40).Select(i => $"api.MapGet(\"/e{i}\", (S0_{i % Services} s, int id, System.Threading.CancellationToken ct) => s.Run(id, ct));\n"));
+
+        var result = Extract("app.MapControllers(); var api = app.MapGroup(\"/v1\").RequireAuthorization();\n" + endpoints, helpers: services);
+
+        Assert.Equal(["200:Order"], Arms(result, "Plain"));
+        Assert.Empty(Unreadable(result));
+    }
+
+    private const string Services = "public void ConfigureServices(IServiceCollection services) => services.AddControllers();";
+    private const string SecuredApi = "public static class Ext { public static void MapApi(this IEndpointRouteBuilder e) => e.MapControllers(); }";
+
+    /// <summary>What the host makes and calls by itself: a startup class, whatever its name, and what it finds in the container.</summary>
+    [Theory]
+    // The class UseStartup names, that of an environment, and one that overrides a hook of its base class.
+    [InlineData("UseStartup<Setup>()", "public class Setup { " + Services + " public void Configure(IApplicationBuilder app) => app.UseEndpoints(e => e.MapGroup(\"\").RequireAuthorization().MapApi()); } " + SecuredApi, "401")]
+    [InlineData("UseStartup(\"Test\")", "public class Startup { " + Services + " public void Configure(IApplicationBuilder app) => app.UseEndpoints(e => e.MapControllers()); } public class StartupProduction { " + Services + " public void Configure(IApplicationBuilder app) => app.UseEndpoints(e => e.MapControllers().RequireAuthorization()); }", "401")]
+    [InlineData("UseStartup<StartupProduction>()", "public class Startup { " + Services + " public void Configure(IApplicationBuilder app) => app.UseEndpoints(Map); protected virtual void Map(IEndpointRouteBuilder e) => e.MapControllers(); } public class StartupProduction : Startup { protected override void Map(IEndpointRouteBuilder e) => e.MapControllers().RequireAuthorization(); }", "401")]
+    // A hook is called with what its base class passes, and not by the host.
+    [InlineData("UseStartup<Startup>()", "public abstract class Base { " + Services + " public void Configure(IApplicationBuilder app) => app.UseEndpoints(e => { ConfigureApi(e.MapGroup(\"\"), secured: false); e.MapGroup(\"admin\").RequireAuthorization().MapGet(\"/\", () => 1); }); protected abstract void ConfigureApi(RouteGroupBuilder api, bool secured); } public class Startup : Base { protected override void ConfigureApi(RouteGroupBuilder api, bool secured) { api.MapControllers(); if (secured) api.RequireAuthorization(); } }", "")]
+    [InlineData("UseStartup<Startup>()", "public abstract class Base(IConfiguration c, bool secured) { " + Services + " public void Configure(IApplicationBuilder app) => app.UseEndpoints(e => { var all = e.MapControllers(); if (secured) all.RequireAuthorization(); }); public IConfiguration C => c; } public class Startup(IConfiguration c) : Base(c, secured: false);", "")]
+    // ConfigureServices runs before Configure, wherever it is written.
+    [InlineData("UseStartup<Startup>()", "public class Startup { private Action<IEndpointConventionBuilder>? _secure; public void Configure(IApplicationBuilder app) => app.UseEndpoints(e => _secure?.Invoke(e.MapControllers())); public void ConfigureServices(IServiceCollection services) { services.AddControllers(); _secure = c => c.RequireAuthorization(); } }", "401")]
+    // Nobody calls the methods of a static class but the source.
+    [InlineData("Configure(app => ApiStartup.MapOpen(app))", "public static class ApiStartup { public static void MapOpen(IApplicationBuilder app) => app.UseEndpoints(e => e.MapControllers()); public static void MapSecured(IApplicationBuilder app) => app.UseEndpoints(e => e.MapControllers().RequireAuthorization()); }", "")]
+    [InlineData("ConfigureServices(s => s.AddTransient<IStartupFilter, ApiFilter>())", "public class ApiFilter : IStartupFilter { public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app => { app.UseEndpoints(e => e.MapGroup(\"\").RequireAuthorization().MapApi()); next(app); }; } " + SecuredApi, "401")]
+    [InlineData("ConfigureServices(s => s.AddHostedService<ApiHost>())", "public class ApiHost(WebApplication app) : BackgroundService { protected override System.Threading.Tasks.Task ExecuteAsync(System.Threading.CancellationToken ct) { app.MapGroup(\"\").RequireAuthorization().MapApi(); return System.Threading.Tasks.Task.CompletedTask; } } " + SecuredApi, "401")]
+    public void What_The_Host_Calls_Is_Startup_Code(string host, string types, string derived)
+    {
+        var compilation = Compile(library: null, $$"""
+            using System;
+            using Microsoft.AspNetCore.Authorization;
+            using Microsoft.AspNetCore.Builder;
+            using Microsoft.AspNetCore.Hosting;
+            using Microsoft.AspNetCore.Http;
+            using Microsoft.AspNetCore.Http.HttpResults;
+            using Microsoft.AspNetCore.Mvc;
+            using Microsoft.AspNetCore.Routing;
+            using Microsoft.Extensions.Configuration;
+            using Microsoft.Extensions.DependencyInjection;
+            using Microsoft.Extensions.Hosting;
+
+            namespace Test;
+
+            public sealed record OwnError(int Reason);
+            public sealed record Order(int Id);
+
+            public static class Program
+            {
+                public static void Main(string[] args) => Host.CreateDefaultBuilder(args).ConfigureWebHostDefaults(web => web.{{host}}).Build().Run();
+            }
+
+            {{types}}
+
+            {{Controller}}
+            """);
+        compilation = compilation.WithOptions(compilation.Options.WithOutputKind(Microsoft.CodeAnalysis.OutputKind.ConsoleApplication));
+        Assert.Empty(compilation.GetDiagnostics().Where(d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error));
+
+        var result = SymbolExtractor.ExtractFromCompilation(compilation, new ExtractionOptions { GeneratorVersion = "0.1.0-test", SourceProjectName = "Test", Target = "typescript" });
+
+        Assert.Equal(["200:Order", .. derived.Split(',', StringSplitOptions.RemoveEmptyEntries)], Arms(result, "Plain"));
+        Assert.Empty(Unreadable(result));
+    }
+
+    [Fact]
+    public void A_Method_Of_The_Startup_Class_That_Nothing_Calls_Says_Nothing()
+    {
+        var result = Extract("app.MapControllers();", helpers: "public static void Secure(WebApplication app) => app.MapControllers().RequireAuthorization();");
+
+        Assert.Equal(["200:Order"], Arms(result, "Plain"));
+        Assert.Empty(Unreadable(result));
+    }
+
+    /// <summary>The group comes from an indexer, which is not followed.</summary>
+    private const string GroupFromIndexer = "public sealed class Routes(RouteGroupBuilder group) { public RouteGroupBuilder this[int version] => group; public static void MapApi(RouteGroupBuilder group) => new Routes(group)[1].MapControllers(); }";
+
+    [Theory]
+    [InlineData("Routes.MapApi(app.MapGroup(\"api\").RequireAuthorization());", GroupFromIndexer)]
+    [InlineData("foreach (var g in from p in new[] { \"a\", \"b\" } select app.MapGroup(p).RequireAuthorization()) g.MapControllers();", "")]
+    // What the container or reflection calls may be given the group that requires authorization, or the controllers.
+    [InlineData("var api = app.MapGroup(\"api\").RequireAuthorization(); typeof(Routes).GetMethod(\"Map\")!.Invoke(null, [api]);", "public static class Routes { public static void Map(IEndpointRouteBuilder e) => e.MapControllers(); }")]
+    [InlineData("services.AddSingleton<Action<IEndpointRouteBuilder>>(e => e.MapControllers()); foreach (var map in app.Services.GetServices<Action<IEndpointRouteBuilder>>()) map(app.MapGroup(\"api\").RequireAuthorization());", "")]
+    [InlineData("services.AddSingleton<Action<IEndpointConventionBuilder>>(c => c.RequireAuthorization()); app.Services.GetRequiredService<Action<IEndpointConventionBuilder>>()(app.MapControllers());", "")]
+    public void Controllers_Mapped_On_A_Route_Group_That_Cannot_Be_Followed_Warn(string setup, string helpers)
+    {
+        // Whether the group requires authorization is not visible here.
+        var result = Extract(setup, helpers: helpers);
 
         Assert.Equal(["200:Order", "401", "403"], Arms(result, "Plain"));
         Assert.Equal(["200:Order", "401", "403"], Arms(result, "Mine"));
@@ -369,14 +661,65 @@ public sealed class AppWideResponseTests
         Assert.Equal(["responses.controllerAuthorization"], Unreadable(result));
     }
 
-    /// <summary>A helper that maps the controllers on a group it is given, in a class whose methods run only where they are called.</summary>
-    private const string GroupHelper = "public static class Routes { public static void MapApi(RouteGroupBuilder group) => group.MapControllers(); }";
+    [Fact]
+    public void A_Method_That_Returns_A_Builder_And_Cannot_Be_Read_Says_Nothing_Without_Authorization_In_Sight()
+    {
+        // The type does not say that it is a group: with no RequireAuthorization on one there is nothing to doubt.
+        var result = Extract("Pick(app, app.MapGroup(\"api\")).Item1.MapControllers();", helpers: "private static (IEndpointRouteBuilder, int) Pick(IEndpointRouteBuilder e, IEndpointRouteBuilder g) => (g, 1);");
+
+        Assert.Empty(Unreadable(result));
+        Assert.Equal(["200:Order"], Arms(result, "Plain"));
+    }
+
+    [Fact]
+    public void Controllers_Mapped_By_A_Method_Of_A_Referenced_Project_Are_Found()
+    {
+        const string Library = """
+            using Microsoft.AspNetCore.Builder;
+            using Microsoft.AspNetCore.Routing;
+
+            namespace Platform;
+
+            public static class Endpoints
+            {
+                public static void MapPlatform(this WebApplication app) => app.MapGroup("api").RequireAuthorization().MapControllers();
+            }
+            """;
+
+        var result = Extract("Platform.Endpoints.MapPlatform(app);", library: Library);
+
+        Assert.Equal(["200:Order", "401"], Arms(result, "Plain"));
+        Assert.Empty(Unreadable(result));
+        // Never called, it maps nothing.
+        Assert.Equal(["200:Order"], Arms(Extract("app.MapControllers();", library: Library), "Plain"));
+    }
+
+    [Fact]
+    public void Controllers_That_No_Visible_Code_Maps_Have_The_Conventions_Of_Their_MapControllers()
+    {
+        // Reflection calls the module: a MapControllers() the walk does not reach counts where it reaches none.
+        const string Module = "public sealed class Module { public void Map(IEndpointRouteBuilder e) => e.MapGroup(\"api\").RequireAuthorization().MapControllers(); }";
+
+        Assert.Equal(["200:Order", "401"], Arms(Extract("typeof(Module).GetMethod(\"Map\")!.Invoke(Activator.CreateInstance(typeof(Module)), [app]);", helpers: Module), "Plain"));
+    }
+
+    [Fact]
+    public void A_Group_That_Cannot_Be_Followed_Next_To_Authorization_That_Is_Read_Says_Nothing()
+    {
+        // The operations have their 401 from the convention on the controllers.
+        var result = Extract(
+            "new Routes(app.MapGroup(\"api\"))[1].MapControllers().RequireAuthorization();",
+            helpers: GroupFromIndexer);
+
+        Assert.Equal(["200:Order", "401"], Arms(result, "Plain"));
+        Assert.Empty(Unreadable(result));
+    }
 
     [Fact]
     public void A_Helper_That_Maps_On_A_Group_And_Is_Never_Called_Says_Nothing()
     {
         // The server never runs it: the operations are anonymous, as it answers them.
-        var result = Extract("", helpers: GroupHelper);
+        var result = Extract("", helpers: GroupFromIndexer);
 
         Assert.Empty(Unreadable(result));
         Assert.Equal(["200:Order"], Arms(result, "Plain"));
@@ -388,7 +731,7 @@ public sealed class AppWideResponseTests
     {
         // No authorization is seen anywhere: the warning says what could not be followed, and
         // the operations stay as their attributes make them.
-        var result = Extract("Routes.MapApi(app.MapGroup(\"api\"));", helpers: GroupHelper);
+        var result = Extract("Routes.MapApi(app.MapGroup(\"api\"));", helpers: GroupFromIndexer);
 
         var warning = Assert.Single(result.Diagnostics, d => d.Code == "SW2009");
         Assert.Equal("responses.controllerAuthorization", warning.Subject);
@@ -403,7 +746,7 @@ public sealed class AppWideResponseTests
     [Fact]
     public void A_Group_That_Cannot_Be_Followed_With_RequireAuthorization_In_Sight_Is_Of_Unknown_Content()
     {
-        var result = Extract("Routes.MapApi(app.MapGroup(\"api\").RequireAuthorization(\"staff\"));", helpers: GroupHelper);
+        var result = Extract("Routes.MapApi(app.MapGroup(\"api\").RequireAuthorization(\"staff\"));", helpers: GroupFromIndexer);
 
         Assert.Equal(["responses.controllerAuthorization"], Unreadable(result));
         Assert.Equal(UnknownControllers, Requires(result, "Plain"));
