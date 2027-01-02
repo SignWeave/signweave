@@ -368,7 +368,8 @@
       ],
       TypeParameters: [
         {
-          Name: T
+          Name: T,
+          IsValueType: false
         }
       ],
       SourceKind: Record,

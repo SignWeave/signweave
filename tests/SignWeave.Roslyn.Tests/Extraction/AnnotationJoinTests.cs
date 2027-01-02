@@ -26,6 +26,10 @@ public sealed class AnnotationJoinTests
         public record ItemRecord(int Id, string Name);
         public class Renamed { [JsonPropertyName("Id")] public int Key { get; set; } public string Name { get; set; } = ""; }
         public class Page<T> { public List<T> Items { get; set; } = []; public int Total { get; set; } }
+        public class Box<T> { public T Value { get; set; } = default!; }
+        public class Two<A, B> { public A First { get; set; } = default!; public B Second { get; set; } = default!; }
+        public class Report { public Box<int?> Value { get; set; } = new(); }
+        public class ReportCopy { public Box<int> Value { get; set; } = new(); }
         public enum Color { Red, Green }
         public class EnumConvA { [JsonConverter(typeof(JsonStringEnumConverter))] public Color C { get; set; } }
         public class EnumConvB { public Color C { get; set; } }
@@ -60,7 +64,7 @@ public sealed class AnnotationJoinTests
     private static string Describe(TypeRef type) => type switch
     {
         NamedTypeRef named => named.Target.Value.Replace("Test.", "", StringComparison.Ordinal)
-            + (named.TypeArguments.Count == 0 ? "" : "<" + string.Join(",", named.TypeArguments.Select(Describe)) + ">"),
+            + (named.TypeArguments.Count == 0 ? "" : "<" + string.Join(",", named.TypeArguments.Select((a, i) => Describe(a) + (named.NullableArguments.Contains(i) ? "?" : ""))) + ">"),
         ArrayTypeRef array => Describe(array.Element) + "[]",
         ListTypeRef list => list.Shape + "<" + Describe(list.Element) + ">",
         MapTypeRef map => "Map<" + Describe(map.Key) + "," + Describe(map.Value) + ">",
@@ -103,6 +107,31 @@ public sealed class AnnotationJoinTests
         var expected = Extract($"[HttpGet, ProducesResponseType(typeof({annotated}), 200)] public ActionResult<{annotated}> Get() => default!;");
         Assert.Equal(Bodies(expected, 200), Bodies(op, 200));
     }
+
+    /// <summary>One type for the server, and for a client that reads the null where either has it (#320).</summary>
+    [Theory]
+    [InlineData("ActionResult<Box<string?>>", "Box<string>", "Box<T><String?>")]
+    [InlineData("ActionResult<Box<string>>", "Box<string?>", "Box<T><String?>")]
+    [InlineData("Task<ActionResult<Box<int?>>>", "Box<int>", "Box<T><Int32?>")]
+    [InlineData("ActionResult<Box<Item?>>", "Box<ItemCopy>", "Box<T><ItemCopy?>")]
+    [InlineData("ActionResult<Box<Box<string?>>>", "Box<Box<string>>", "Box<T><Box<T><String?>>")]
+    [InlineData("ActionResult<List<Box<string?>>>", "Box<string>[]", "Box<T><String?>[]")]
+    [InlineData("ActionResult<Two<string?, int>>", "Two<string, int?>", "Two<A, B><String?,Int32?>")]
+    [InlineData("ActionResult<Box<string>>", "Box<string>", "Box<T><String>")]
+    public void Type_Arguments_That_Differ_In_Their_Null_Are_One_Body_With_The_Null(string returnType, string annotated, string expected)
+        => Assert.Equal(expected, Bodies(Extract($"[HttpGet, ProducesResponseType(typeof({annotated}), 200)] public {returnType} Get() => default!;"), 200));
+
+    /// <summary>A null inside another type stays there: no record has it, so the two are no one form (#320).</summary>
+    [Theory]
+    [InlineData("ActionResult<Report>", "ReportCopy", "Report | ReportCopy")]
+    [InlineData("ActionResult<List<Report>>", "List<ReportCopy>", "List<Report> | List<ReportCopy>")]
+    public void Two_Types_Whose_Members_Differ_In_That_Null_Are_Two_Bodies(string returnType, string annotated, string expected)
+        => Assert.Equal(expected, Bodies(Extract($"[HttpGet, ProducesResponseType(typeof({annotated}), 200)] public {returnType} Get() => default!;"), 200));
+
+    [Fact]
+    public void So_Are_Two_Members_Of_A_Results_Union()
+        => Assert.Equal("Box<T><Int32?>", Bodies(
+            Extract("[HttpGet] public Microsoft.AspNetCore.Http.HttpResults.Results<Microsoft.AspNetCore.Http.HttpResults.Ok<Box<int>>, Microsoft.AspNetCore.Http.HttpResults.Ok<Box<int?>>> Get() => default!;"), 200));
 
     [Theory]
     // An extra member, a member that may be null on one side only, a nested type that differs.

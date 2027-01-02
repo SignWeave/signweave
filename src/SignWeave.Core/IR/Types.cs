@@ -268,7 +268,15 @@ public enum RecordSourceKind
     Struct,
 }
 
-public sealed record TypeParameter(string Name);
+public sealed record TypeParameter(string Name)
+{
+    /// <summary>
+    /// The parameter stands for value types only (<c>where T : struct</c>). Its <c>T?</c> is a
+    /// <c>Nullable&lt;T&gt;</c>, which can be null; without the constraint <c>T?</c> is <c>T</c>
+    /// itself where <c>T</c> is a value type (#320, #477).
+    /// </summary>
+    public bool IsValueType { get; init; }
+}
 
 /// <summary>
 /// The open-ended part of a record: JSON members that aren't declared fields but sit at the

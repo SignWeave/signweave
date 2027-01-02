@@ -19,6 +19,8 @@ public static class DotNetGenerator
         model = FrameworkProblems.WithOmittedMembersNullable(model);
         // So is a member of a problem of the backend's own that the problem writer drops (#352).
         model = DroppedMembers.WithDroppedMembersNullable(model);
+        // The T? of a "where T : struct" keeps its null, whatever stands for T (#477).
+        model = ValueTypeParameters.Apply(model);
         EmittedFile[] files =
         [
             CsprojEmitter.Emit(model, options),

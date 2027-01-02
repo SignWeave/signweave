@@ -1,5 +1,6 @@
 using Microsoft.CodeAnalysis;
 using SignWeave.Core.IR;
+using SignWeave.Roslyn.Analysis;
 
 namespace SignWeave.Roslyn.Extraction;
 
@@ -92,6 +93,7 @@ internal static class TypeRefBuilder
         {
             Target = registry.GetOrCreateId(namedType),
             TypeArguments = args,
+            NullableArguments = Enumerable.Range(0, args.Count).Where(i => NullabilityAnalyzer.IsNullable(namedType.TypeArguments[i])).ToList(),
         };
     }
 

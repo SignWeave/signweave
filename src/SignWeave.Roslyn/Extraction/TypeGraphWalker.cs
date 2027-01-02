@@ -174,7 +174,7 @@ internal static class TypeGraphWalker
             : (type.TypeKind == TypeKind.Struct ? RecordSourceKind.Struct : RecordSourceKind.Class);
 
         var typeParameters = type.TypeParameters
-            .Select(tp => new TypeParameter(tp.Name))
+            .Select(tp => new TypeParameter(tp.Name) { IsValueType = tp.HasValueTypeConstraint || tp.HasUnmanagedTypeConstraint })
             .ToList();
 
         // Use [ClientRename] if set; else use the source type name.

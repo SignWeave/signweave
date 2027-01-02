@@ -16,7 +16,7 @@ SignWeave reads the C# source and the serializer configuration with Roslyn, and 
 **SignWeave.** Whether a value may be `null` and whether a key may be absent are two flags on every field and parameter ([ADR 0002](adr/0002-nullability-optionality-orthogonal.md)). `string? Nickname` is `nickname: string | null` in what a client receives. A response field is optional only where the server can leave its key out (an ignore condition), and a request field where the server reads a payload without it ([ADR 0033](adr/0033-request-and-response-shapes.md)).
 
 - Parameters and results of hub methods keep their nullability: `string? cursor` is `cursor: string | null`, and `Task<Message?>` is `Promise<Message | null>`.
-- Elements keep theirs: `List<string?>` is `(string | null)[]`.
+- Elements and type arguments keep theirs: `List<string?>` is `(string | null)[]`, and `Page<int?>` is `Page<number | null>`.
 - Shown by: [`NullabilityAnalyzerTests`](https://github.com/SignWeave/signweave/blob/main/tests/SignWeave.Roslyn.Tests/Analysis/NullabilityAnalyzerTests.cs), [`TypeRefBuilderTests`](https://github.com/SignWeave/signweave/blob/main/tests/SignWeave.Roslyn.Tests/Extraction/TypeRefBuilderTests.cs), [`ResponseOptionalityTests`](https://github.com/SignWeave/signweave/blob/main/tests/SignWeave.Generators.TypeScript.Tests/Emitters/ResponseOptionalityTests.cs).
 
 ## 2. Enum values are written with the converter's naming policy

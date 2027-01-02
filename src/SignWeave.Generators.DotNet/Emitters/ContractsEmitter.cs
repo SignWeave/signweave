@@ -272,6 +272,9 @@ internal static class ContractsEmitter
                 sb.Append('(').Append(string.Join(", ", baseFields.Select(FieldNames.Of))).Append(')');
         }
 
+        foreach (var parameter in record.TypeParameters.Where(p => p.IsValueType))
+            sb.Append(" where ").Append(CSharpIdentifier.Escape(parameter.Name)).Append(" : struct");
+
         if (record.AdditionalProperties is null && initProperties.Count == 0)
         {
             sb.AppendLine(";").AppendLine();

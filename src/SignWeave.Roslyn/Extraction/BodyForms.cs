@@ -191,7 +191,7 @@ internal static class BodyForms
     internal static string ClientName(TypeRef type) => type switch
     {
         NamedTypeRef named => TypeRegistry.NameOf(named.Target)[(TypeRegistry.NameOf(named.Target).LastIndexOfAny(['.', '+']) + 1)..].Split('<')[0].Split('`')[0]
-            + (named.TypeArguments.Count == 0 ? "" : "<" + string.Join(", ", named.TypeArguments.Select(ClientName)) + ">"),
+            + (named.TypeArguments.Count == 0 ? "" : "<" + string.Join(", ", named.TypeArguments.Select((a, i) => ClientName(a) + (named.NullableArguments.Contains(i) ? "?" : ""))) + ">"),
         PrimitiveRef primitive => primitive.Kind switch
         {
             PrimitiveKind.Boolean => "bool",
