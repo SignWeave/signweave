@@ -212,28 +212,7 @@ internal static class ServiceRegistrationDetector
     /// </remarks>
     internal static IEnumerable<(SyntaxNode Body, SemanticModel Model)> ReachableCode(Compilation compilation)
     {
-        var pending = new Queue<SyntaxNode>();
-        if (compilation.GetEntryPoint(default) is { } entry)
-        {
-            foreach (var declaration in entry.DeclaringSyntaxReferences)
-                pending.Enqueue(declaration.GetSyntax());
-        }
-
-        foreach (var tree in compilation.SyntaxTrees)
-        {
-            foreach (var type in tree.GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>().Where(t => t.Identifier.ValueText.EndsWith("Startup", StringComparison.Ordinal)))
-            {
-                foreach (var member in type.Members.Where(m => m is BaseMethodDeclarationSyntax))
-                    pending.Enqueue(member);
-            }
-        }
-
-        if (pending.Count == 0)
-        {
-            foreach (var method in compilation.SyntaxTrees.SelectMany(tree => tree.GetRoot().DescendantNodes().OfType<BaseMethodDeclarationSyntax>()))
-                pending.Enqueue(method);
-        }
-
+        var pending = new Queue<SyntaxNode>(EntryPoints(compilation));
         var seen = new HashSet<SyntaxNode>();
         while (pending.Count > 0)
         {
@@ -249,25 +228,78 @@ internal static class ServiceRegistrationDetector
             {
                 yield return (body, model);
 
-                foreach (var node in body.DescendantNodes())
-                {
-                    // A call, a constructor, or a method that is only named (a method group).
-                    var called = node switch
-                    {
-                        InvocationExpressionSyntax or BaseObjectCreationExpressionSyntax => Bound(model.GetSymbolInfo(node)),
-                        ArgumentSyntax { Expression: IdentifierNameSyntax or MemberAccessExpressionSyntax } argument => Bound(model.GetSymbolInfo(argument.Expression)),
-                        _ => null,
-                    };
-                    if (called is null)
-                        continue;
+                foreach (var target in CallsIn(body, model).SelectMany(called => (called.ReducedFrom ?? called).OriginalDefinition.DeclaringSyntaxReferences))
+                    pending.Enqueue(target.GetSyntax());
+            }
+        }
+    }
 
-                    foreach (var target in (called.ReducedFrom ?? called).OriginalDefinition.DeclaringSyntaxReferences)
-                        pending.Enqueue(target.GetSyntax());
+    /// <summary>The methods and constructors that the code calls or, as a method group, names.</summary>
+    internal static IEnumerable<IMethodSymbol> CallsIn(SyntaxNode body, SemanticModel model)
+    {
+        foreach (var node in body.DescendantNodes())
+        {
+            var info = node switch
+            {
+                InvocationExpressionSyntax or BaseObjectCreationExpressionSyntax => model.GetSymbolInfo(node),
+                ArgumentSyntax { Expression: IdentifierNameSyntax or MemberAccessExpressionSyntax } argument => model.GetSymbolInfo(argument.Expression),
+                _ => default,
+            };
+            if ((info.Symbol ?? info.CandidateSymbols.FirstOrDefault()) is IMethodSymbol called)
+                yield return called;
+        }
+    }
+
+    /// <summary>Where the code that runs at startup begins (<see cref="ReachableCode"/>): the program and the methods of a startup class, or every method of a library.</summary>
+    internal static IReadOnlyList<SyntaxNode> EntryPoints(Compilation compilation)
+    {
+        var found = new List<SyntaxNode>();
+        if (compilation.GetEntryPoint(default) is { } entry)
+            found.AddRange(entry.DeclaringSyntaxReferences.Select(declaration => declaration.GetSyntax()));
+
+        found.AddRange(StartupClasses(compilation)
+            .SelectMany(BackendSource.BasesOf)
+            .SelectMany(type => type.DeclaringSyntaxReferences)
+            .SelectMany(type => ((TypeDeclarationSyntax)type.GetSyntax()).Members.Where(m => m is BaseMethodDeclarationSyntax)));
+
+        if (found.Count == 0)
+            found.AddRange(compilation.SyntaxTrees.SelectMany(tree => tree.GetRoot().DescendantNodes().OfType<BaseMethodDeclarationSyntax>()));
+        return found;
+    }
+
+    /// <summary>
+    /// The classes of which the host makes one and calls its methods: one that is called
+    /// <c>…Startup</c>, that of an environment (<c>StartupProduction</c>), and the one
+    /// <c>UseStartup&lt;T&gt;()</c> names, whatever its name. A static class is none of them: it counts
+    /// only in a library that has neither such a class nor a program.
+    /// </summary>
+    internal static IReadOnlyList<INamedTypeSymbol> StartupClasses(Compilation compilation)
+    {
+        var found = new List<INamedTypeSymbol>();
+        foreach (var tree in compilation.SyntaxTrees)
+        {
+            SemanticModel? model = null;
+            foreach (var node in tree.GetRoot().DescendantNodes())
+            {
+                var named = node switch
+                {
+                    ClassDeclarationSyntax type when type.Identifier.ValueText is var name && (name.EndsWith("Startup", StringComparison.Ordinal) || name.StartsWith("Startup", StringComparison.Ordinal))
+                        => (model ??= compilation.GetSemanticModel(tree)).GetDeclaredSymbol(type),
+                    GenericNameSyntax { Identifier.ValueText: "UseStartup", TypeArgumentList.Arguments: [var argument] }
+                        => (model ??= compilation.GetSemanticModel(tree)).GetTypeInfo(argument).Type,
+                    TypeOfExpressionSyntax { Parent: ArgumentSyntax { Parent.Parent: InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Name.Identifier.ValueText: "UseStartup" } } } } type
+                        => (model ??= compilation.GetSemanticModel(tree)).GetTypeInfo(type.Type).Type,
+                    _ => null,
+                };
+                if (named is INamedTypeSymbol { TypeKind: TypeKind.Class, DeclaringSyntaxReferences.IsEmpty: false } startup
+                    && (node is not ClassDeclarationSyntax || startup.Name.EndsWith("Startup", StringComparison.Ordinal) || BackendSource.BasesOf(startup).Any(t => t.GetMembers("Configure").Length > 0)))
+                {
+                    found.Add(startup);
                 }
             }
         }
-
-        static IMethodSymbol? Bound(SymbolInfo info) => (info.Symbol ?? info.CandidateSymbols.FirstOrDefault()) as IMethodSymbol;
+        var all = found.Distinct<INamedTypeSymbol>(SymbolEqualityComparer.Default).ToList();
+        return all.TrueForAll(s => s.IsStatic) && compilation.GetEntryPoint(default) is null ? all : all.Where(s => !s.IsStatic).ToList();
     }
 
     /// <summary>The compilation and the compilations of the projects it references, each once.</summary>

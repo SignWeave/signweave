@@ -12,6 +12,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **Who is affected:** a `signweave.yaml` with such a pattern and a backend with such a name next to the one that is meant. An `exclude` left out too much, so the client gains types and controllers; an `include` let in too much, so it loses them. An action that a pattern of `operations` matched only by its first letters has the kind of its HTTP method again.
   - **To adapt:** name the other namespace as well where its types belong in the client (`include: ["MyCompany.Api.**", "MyCompany.ApiInternal.**"]`). `MyCompany.Api**`, without the dot, matches every name that begins with these letters. `signweave inspect --explain` says which pattern decides about a type.
 
+### Fixed
+- Controllers on a route group get the 401 and 403 arms of the group also where a method, a lambda or a class of the backend makes, secures or passes it, and are no longer anonymous (#475, [ADR 0032](docs/adr/0032-app-wide-responses.md)). `app.Api().MapControllers()`, where `Api` returns `app.MapGroup("/api").RequireAuthorization()`, had neither the arms nor a warning. The startup code is now followed through methods, lambdas, constructors, members, lists, endpoint modules behind an interface and referenced projects.
+  - Fewer `SW2009`: for a group in a parameter, a field, a list or a tuple, for a policy's name in a `static readonly string`, and for a group and its controllers that both require something. Startup code that is too long or nested too deeply to be followed is a new case of it.
+  - `AllowAnonymous()` on the controllers or on a group is read, and a method nobody calls no longer gives the operations a 401 arm. Neither does `MapDefaultControllerRoute().RequireAuthorization()`, which the server applies only to actions without a route of their own.
+  - Regenerate: a client of such a backend gets or loses these arms, and its TypeScript adapter calls `onUnauthorized` accordingly.
+
 ## [1.0.0-beta.3] - 2027-01-01
 
 ### BREAKING

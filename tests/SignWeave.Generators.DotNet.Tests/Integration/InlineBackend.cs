@@ -155,7 +155,7 @@ internal sealed class InlineBackend : IAsyncDisposable
 
     private static CSharpCompilation Compile(string name, string source, MetadataReference? library)
     {
-        var parse = new CSharpParseOptions(LanguageVersion.CSharp12);
+        var parse = new CSharpParseOptions(LanguageVersion.CSharp14);
         var compilation = CSharpCompilation.Create(
             name + Guid.NewGuid().ToString("N"),
             [CSharpSyntaxTree.ParseText(source, parse), CSharpSyntaxTree.ParseText(ImplicitUsings, parse)],
@@ -184,7 +184,8 @@ internal sealed class InlineBackend : IAsyncDisposable
     /// So it is for a backend with a static <c>Startup.CreateBuilder(string[] args)</c>, whose
     /// builder is hosted instead of one of the host's own.
     /// </param>
-    public static async Task<InlineBackend> HostAsync(string source, Action<IServiceCollection>? configure = null, bool listen = false, string? library = null, bool ownRegistration = false)
+    /// <param name="ownMapping">The backend maps its controllers itself in <c>Startup.Map</c>, and the host does not (#475).</param>
+    public static async Task<InlineBackend> HostAsync(string source, Action<IServiceCollection>? configure = null, bool listen = false, string? library = null, bool ownRegistration = false, bool ownMapping = false)
     {
         CSharpCompilation? referenced = null;
         if (library is not null)
@@ -231,7 +232,8 @@ internal sealed class InlineBackend : IAsyncDisposable
         configure?.Invoke(builder.Services);
 
         var app = builder.Build();
-        app.MapControllers();
+        if (!ownMapping)
+            app.MapControllers();
         // A backend maps its hubs in a static Startup.Map(WebApplication).
         assembly.GetTypes().SingleOrDefault(t => t.Name == "Startup")?.GetMethod("Map")?.Invoke(null, [app]);
         await app.StartAsync();

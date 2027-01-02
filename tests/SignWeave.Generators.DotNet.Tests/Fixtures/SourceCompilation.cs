@@ -13,7 +13,7 @@ internal static class SourceCompilation
     public static CSharpCompilation Build(string source)
         => CSharpCompilation.Create(
             "TestAssembly",
-            [CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12))],
+            [CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp14))],
             SampleBackendCompilation.BuildSharedReferences(),
             new CSharpCompilationOptions(
                 OutputKind.DynamicallyLinkedLibrary,

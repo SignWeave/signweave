@@ -2249,8 +2249,8 @@ internal static class InlineBackends
         """;
 
     /// <summary>
-    /// #266: controllers mapped by a helper on a route group it is given, with no authorization in
-    /// sight; <paramref name="map"/> is the body of <c>Startup.Map</c>, which may call the helper.
+    /// #266: controllers mapped by a helper on a route group from an indexer, with no authorization in
+    /// sight; <paramref name="map"/> is the code that maps the endpoints, which may call the helper.
     /// </summary>
     public static string GroupHelper(string map) => """
         using Microsoft.AspNetCore.Builder;
@@ -2264,15 +2264,20 @@ internal static class InlineBackends
         {
             public static void Configure(IServiceCollection services) => services.AddControllers();
 
-            public static void Map(WebApplication app)
+            // The test's host calls Map; of a startup class the code runs that ASP.NET Core calls: its Configure… methods.
+            public static void Map(WebApplication app) => ConfigureEndpoints(app);
+
+            private static void ConfigureEndpoints(WebApplication app)
             {
                 MAP
             }
         }
 
-        public static class Routes
+        public sealed class Routes(RouteGroupBuilder group)
         {
-            public static void MapApi(RouteGroupBuilder group) => group.MapControllers();
+            private RouteGroupBuilder this[int version] => group;
+
+            public static void MapApi(RouteGroupBuilder group) => new Routes(group)[1].MapControllers();
         }
 
         [ApiController, Route("plain")]
