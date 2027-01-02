@@ -30,6 +30,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **To adapt:** the compiler shows the places.
 
 ### Fixed
+- Loading the backend no longer waits forever (#453). When the process that loads the project says nothing for 10 minutes, the run stops it and fails with the new error `SW9011`, which names the last step it finished. Every finished step starts the time again. `SIGNWEAVE_LOAD_TIMEOUT` sets another number of seconds, `0` no limit ([Command line](docs/reference/cli-and-msbuild.md)).
+  - Ctrl+C ends a load in the CLI, with exit code 130, and in a build, where it had no effect until the load was over. The processes it started are ended too.
 - `dotnet`: a client of a query or form object with a member `T?` that stands for a value type compiles (#477). `[FromQuery] Range<DateOnly>` gave CS0037 and CS1061, because the method took the `DateOnly` for a `DateOnly?`. A type argument that the backend reads from one text by its own code (`IParsable<T>`) still does not compile there.
 - `dotnet`: a client compiles for a project of any name ([ADR 0012](docs/adr/0012-dotnet-unified-client-facade.md)).
   - **A project whose name is no C# namespace** (#319): `my-shop` gives the namespace, the project and the assembly `my_shop.Client`. It gave `namespace my-shop.Client;`. A name that is a namespace stays as it is, and so does a `rootNamespace` in `signweave.yaml`.

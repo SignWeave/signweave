@@ -56,6 +56,7 @@ public static class SymbolExtractor
         IReadOnlyList<ExtractionOptions> options,
         CancellationToken cancellationToken = default)
     {
+        var limit = LoadLimit.FromEnvironment();
         EnsureMSBuildLocatorRegistered();
 
         // The workspace reports in the UI language, and passes it on to its build host, MSBuild's
@@ -67,9 +68,9 @@ public static class SymbolExtractor
         Project project;
         try
         {
-            project = await workspace.OpenProjectAsync(projectPath, cancellationToken: cancellationToken);
+            project = await ProjectLoader.OpenAsync(workspace, projectPath, limit, cancellationToken);
         }
-        catch (Exception e) when (e is not OperationCanceledException)
+        catch (Exception e) when (e is not (OperationCanceledException or UnreadableBackendException))
         {
             // MSBuild's build host could not evaluate the project at all, e.g. because the SDK a
             // global.json pins is not installed (#260).
@@ -99,7 +100,8 @@ public static class SymbolExtractor
         // Collect the load problems the workspace reported: a project that did not load completely
         // (SW9001) is an error, a load warning (SW9002) is carried by the extraction result.
         var workspaceDiagnostics = await WorkspaceDiagnostics.CollectAsync(
-            workspace.Diagnostics, workspace.CurrentSolution, DesignTimeBuild.IsCleanAsync, cancellationToken);
+            workspace.Diagnostics, workspace.CurrentSolution,
+            (path, multiTargeted, ct) => DesignTimeBuild.IsCleanAsync(path, multiTargeted, limit, ct), cancellationToken);
         var workspaceDiagnosticWarnings = workspaceDiagnostics.Where(d => !d.IsError).ToList();
 
         // Phase 2: build the owned-assembly set from the entry compilation's perspective.

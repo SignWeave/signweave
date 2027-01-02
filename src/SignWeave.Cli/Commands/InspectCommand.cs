@@ -19,7 +19,7 @@ namespace SignWeave.Cli.Commands;
 /// </summary>
 internal static class InspectCommand
 {
-    public static async Task<int> RunAsync(CliOptions options, TextWriter stdout, TextWriter stderr)
+    public static async Task<int> RunAsync(CliOptions options, TextWriter stdout, TextWriter stderr, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrEmpty(options.Project))
         {
@@ -56,7 +56,8 @@ internal static class InspectCommand
                 Target = target,
                 Config = config,
                 Explain = !options.Summary,
-            }).ToList());
+            }).ToList(), cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
 
             if (options.Summary)
             {
@@ -75,6 +76,11 @@ internal static class InspectCommand
             else
                 WriteText(explanations, options.ExplainFilter, stdout);
             return 0;
+        }
+        // Ctrl+C reaches the process of the load as well, which may end first.
+        catch (Exception ex) when (ex is OperationCanceledException or UnreadableBackendException && cancellationToken.IsCancellationRequested)
+        {
+            return Interruption.Report(stderr);
         }
         catch (UnreadableBackendException ex)
         {

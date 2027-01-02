@@ -24,6 +24,7 @@ if (parsed.Errors.Count > 0)
     return 2;
 }
 
+using var interruption = new Interruption();
 return parsed.Options.Command == "inspect"
-    ? await InspectCommand.RunAsync(parsed.Options, Console.Out, Console.Error)
-    : await GenerateCommand.RunAsync(parsed.Options, Console.Out, Console.Error);
+    ? await InspectCommand.RunAsync(parsed.Options, Console.Out, Console.Error, interruption.Token)
+    : await GenerateCommand.RunAsync(parsed.Options, Console.Out, Console.Error, interruption.Token);

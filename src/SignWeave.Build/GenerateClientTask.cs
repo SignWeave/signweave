@@ -5,8 +5,10 @@ using SignWeave.Roslyn.Extraction;
 
 namespace SignWeave.Build;
 
-public sealed class GenerateClientTask : Microsoft.Build.Utilities.Task
+public sealed class GenerateClientTask : Microsoft.Build.Utilities.Task, ICancelableTask
 {
+    private readonly CancellationTokenSource _cancelled = new();
+
     [Required] public string BackendProject { get; set; } = "";
 
     /// <summary>A consumer from <see cref="Config"/>, or an adapter id (ADR 0022).</summary>
@@ -33,6 +35,9 @@ public sealed class GenerateClientTask : Microsoft.Build.Utilities.Task
     /// logs them, in every build, so a build that skips the generation reports them as well (#75).
     /// </summary>
     public string? WarningsFile { get; set; }
+
+    /// <summary>MSBuild calls this when the build is cancelled, e.g. with Ctrl+C (#453), on another thread than <see cref="Execute"/>.</summary>
+    public void Cancel() => _cancelled.Cancel();
 
     public override bool Execute()
     {
@@ -108,7 +113,8 @@ public sealed class GenerateClientTask : Microsoft.Build.Utilities.Task
                 SourceProjectName = sourceName,
                 Target = Target,
                 Config = config,
-            }).GetAwaiter().GetResult();
+            }, _cancelled.Token).GetAwaiter().GetResult();
+            _cancelled.Token.ThrowIfCancellationRequested();
 
             // With a warnings file the targets log the warnings, also in a build that skips the
             // generation (#75); without one they are logged here.
@@ -146,6 +152,12 @@ public sealed class GenerateClientTask : Microsoft.Build.Utilities.Task
                 Log.LogMessage(MessageImportance.High, "SignWeave could not delete stale file {0}: {1} The next build tries again.", path, error);
 
             return !Log.HasLoggedErrors;
+        }
+        catch (Exception e) when (e is OperationCanceledException or UnreadableBackendException && _cancelled.IsCancellationRequested)
+        {
+            // MSBuild reports the cancelled build itself. Nothing was written.
+            Log.LogMessage(MessageImportance.High, "SignWeave: cancelled, nothing was generated for '{0}'.", Target);
+            return false;
         }
         catch (UnreadableBackendException ex)
         {

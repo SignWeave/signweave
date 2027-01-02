@@ -41,36 +41,50 @@ internal static class DesignTimeBuild
 
     /// <summary>
     /// True when the build ran and logged no error. False when it logged one, and also when the
-    /// build could not be started: an unverified failure stays a failure.
+    /// build could not be started or did not end within <paramref name="limit"/> (#453): an
+    /// unverified failure stays a failure.
     /// </summary>
-    public static async Task<bool> IsCleanAsync(string projectPath, bool multiTargeted, CancellationToken cancellationToken)
+    public static async Task<bool> IsCleanAsync(string projectPath, bool multiTargeted, TimeSpan limit, CancellationToken cancellationToken)
+        => await RunAsync(CreateStartInfo(projectPath, multiTargeted), limit, cancellationToken) == 0;
+
+    /// <summary>The exit code; null for a process that could not be started or was stopped at the limit.</summary>
+    internal static async Task<int?> RunAsync(ProcessStartInfo startInfo, TimeSpan limit, CancellationToken cancellationToken)
     {
-        var startInfo = CreateStartInfo(projectPath, multiTargeted);
+        using var end = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        end.CancelAfter(limit);
 
         try
         {
             using var process = Process.Start(startInfo);
             if (process is null)
-                return false;
+                return null;
 
             // Read both streams while waiting, so a full pipe can't block the child.
-            var output = process.StandardOutput.ReadToEndAsync(cancellationToken);
-            var errors = process.StandardError.ReadToEndAsync(cancellationToken);
+            var output = process.StandardOutput.ReadToEndAsync(end.Token);
+            var errors = process.StandardError.ReadToEndAsync(end.Token);
             try
             {
-                await process.WaitForExitAsync(cancellationToken);
+                await process.WaitForExitAsync(end.Token);
+                await Task.WhenAll(output, errors);
+            }
+            catch (OperationCanceledException) when (process.HasExited && !cancellationToken.IsCancellationRequested)
+            {
+                // A process the build left behind still holds the pipes. The build itself has ended.
             }
             catch (OperationCanceledException)
             {
                 process.Kill(entireProcessTree: true);
                 throw;
             }
-            await Task.WhenAll(output, errors);
-            return process.ExitCode == 0;
+            return process.ExitCode;
         }
-        catch (Exception e) when (e is Win32Exception or InvalidOperationException or IOException)
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            return false;
+            return null;
+        }
+        catch (Exception e) when (e is Win32Exception or InvalidOperationException or IOException or AggregateException)
+        {
+            return null;
         }
     }
 

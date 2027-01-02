@@ -22,7 +22,7 @@ internal static class GenerateCommand
     /// <summary>One consumer to generate: its name, its adapter, its config block and where it goes.</summary>
     private sealed record Job(string Name, string Adapter, TargetConfig? Block, string OutDir);
 
-    public static async Task<int> RunAsync(CliOptions options, TextWriter stdout, TextWriter stderr)
+    public static async Task<int> RunAsync(CliOptions options, TextWriter stdout, TextWriter stderr, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrEmpty(options.Project))
         {
@@ -70,7 +70,8 @@ internal static class GenerateCommand
                 SourceProjectName = sourceName,
                 Target = job.Name,
                 Config = config,
-            }).ToList());
+            }).ToList(), cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
 
             // The consumers share the config and source warnings; report each warning once and gate
             // them together, so a failing gate writes nothing for any consumer.
@@ -100,6 +101,11 @@ internal static class GenerateCommand
             }
 
             return 0;
+        }
+        // Ctrl+C reaches the process of the load as well, which may end first.
+        catch (Exception ex) when (ex is OperationCanceledException or UnreadableBackendException && cancellationToken.IsCancellationRequested)
+        {
+            return Interruption.Report(stderr);
         }
         catch (UnreadableBackendException ex)
         {
