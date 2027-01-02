@@ -24,7 +24,8 @@ namespace SignWeave.Roslyn.Extraction;
 /// What is left without a direction and is no base of a record that has one is referenced only
 /// through a field that does not cross the wire where its record is used. It is removed like an
 /// unreferenced type (#176), and so is every field that crosses the wire in no direction its
-/// record is used in: no shape has it.
+/// record is used in: no shape has it. Only one a base has as well stays: it says that the
+/// record does not have the base's (#485).
 /// </summary>
 /// <remarks>
 /// Runs on the extracted operations and hub methods, like <see cref="UnreferencedTypes"/>: what
@@ -105,7 +106,7 @@ internal static class TypeDirectionAnalysis
             }
 
             registry.Register(type is RecordType record
-                ? record with { Directions = pass.Of(type.Id), Fields = record.Fields.Where(f => Crosses(f, crossed)).Select(f => AsText(f, crossed, byId)).ToList() }
+                ? record with { Directions = pass.Of(type.Id), Fields = record.Fields.Where(f => Crosses(f, crossed) || IsOfABase(record, f.Name, byId)).Select(f => AsText(f, crossed, byId)).ToList() }
                 : type with { Directions = pass.Of(type.Id) });
         }
 
@@ -122,6 +123,22 @@ internal static class TypeDirectionAnalysis
         => field.IsSentAsText && (directions & TypeDirections.Received) == 0
             ? field with { Type = TypeShapes.TextOf(field.Type, id => types.TryGetValue(id.Value, out var t) && FlatValues.IsObject(t)) }
             : field;
+
+    /// <summary>
+    /// Whether a base of the record has a field of that name. The record's own hides it in every
+    /// shape (<see cref="TypeShapes.Merge"/>): without it, a member the class overrides with
+    /// <c>[BindNever]</c> or hides with a getter-only one would come back through the base.
+    /// </summary>
+    private static bool IsOfABase(RecordType record, string field, IReadOnlyDictionary<string, TypeDefinition> types)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal) { record.Id.Value };
+        for (var id = record.BaseType; id is { } current && seen.Add(current.Value) && types.GetValueOrDefault(current.Value) is RecordType below; id = below.BaseType)
+        {
+            if (below.Fields.Any(f => f.Name == field))
+                return true;
+        }
+        return false;
+    }
 
     private static bool Crosses(FieldShape field, TypeDirections directions) => directions switch
     {

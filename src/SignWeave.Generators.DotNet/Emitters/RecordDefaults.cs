@@ -21,8 +21,8 @@ namespace SignWeave.Generators.DotNet.Emitters;
 ///   <item><b>A reference that is not nullable</b> (<c>string Title = ""</c>, a list) has no
 ///   default: an empty text in a query is refused by the server, and a list has no constant.</item>
 /// </list>
-/// Which parameters actually get their default is decided by the emitter: only those at the end
-/// of the record, since no parameter is moved.
+/// Which parameters actually get their default is decided by <see cref="RecordMembers.Defaults"/>:
+/// only those at the end of the record, since no parameter is moved.
 /// <para>
 /// System.Text.Json fills a key that is missing in what the client <em>reads</em> with the
 /// parameter's default as well. So a constant other than the type's own default is not carried

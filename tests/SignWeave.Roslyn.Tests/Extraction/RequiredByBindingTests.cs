@@ -223,6 +223,65 @@ public sealed class RequiredByBindingTests
         Assert.Equal("X Y Z?", string.Join(" ", model.Types.OfType<RecordType>().Single(t => t.Name == "Need").Fields.Select(f => f.Name + (f.IsNullable ? "?" : ""))));
     }
 
+    private const string Overridden = """
+        public class Tenancy { [BindRequired] public virtual int? Tenant { get; set; } [BindNever] public virtual int? Secret { get; set; } public string? Note { get; set; } }
+        public class UserTenancy : Tenancy { public override int? Tenant { get; set; } public override int? Secret { get; set; } public int? Id { get; set; } }
+        public abstract class Period { [Required] public abstract DateOnly? From { get; set; } public abstract DateOnly? To { get; set; } }
+        public class OrderPeriod : Period { public override DateOnly? From { get; set; } public override DateOnly? To { get; set; } }
+        public class Sized { public virtual int? Size { get; set; } }
+        public class Measured : Sized { [BindRequired] public override int? Size { get; set; } }
+        public class Keyed { [BindRequired] public int? Key { get; set; } public string? Text { get; set; } }
+        public class Loose : Keyed { public new int? Key { get; set; } }
+        public class Named { [ModelBinder(Name = "q")] public virtual string? Search { get; set; } }
+        public class Renamed : Named { public override string? Search { get; set; } }
+        public class Free : Named { public new string? Search { get; set; } }
+        """;
+
+    /// <summary>
+    /// Model binding sees a member once, as the class of the object has it: an override with the
+    /// attributes of what it overrides, a hidden member never. The server's side is pinned by
+    /// <c>OverriddenMemberRoundTripTests</c>.
+    /// </summary>
+    [Theory]
+    [InlineData("UserTenancy", "tenant note?? id??", "Tenant Note? Id?")]
+    [InlineData("OrderPeriod", "from to??", "From To?")]
+    [InlineData("Sized", "size??", "Size?")]
+    [InlineData("Measured", "size", "Size")]
+    [InlineData("Keyed", "key text??", "Key Text?")]
+    [InlineData("Loose", "key?? text??", "Key? Text?")]
+    [InlineData("Renamed", "q??", "Search?")]
+    [InlineData("Free", "search??", "Search?")]
+    public void An_Overridden_Or_Hidden_Member_Is_Bound_Once_As_The_Class_Has_It(string type, string form, string query)
+    {
+        var model = Extract($"[HttpGet] public int Get([FromQuery] {type} bound) => 1; [HttpPost] public int Post([FromForm] {type} bound) => 1;" + Virtual, Overridden);
+        var operations = model.Rest.Single(r => r.Name == "Items").Operations;
+
+        Assert.Equal(query, string.Join(" ", operations.Single(o => o.Name == "Get").Parameters.Single().QueryMembers!.Select(m => m.Field + (m.IsNullable ? "?" : ""))));
+        Assert.Equal(form, string.Join(" ", operations.Single(o => o.Name == "Post").Form!.Fields.Select(f => f.Name + (f.IsRequired ? "" : "?") + (f.IsNullable ? "?" : ""))));
+    }
+
+    /// <summary>
+    /// A member that two records have as a field: what the attributes say is said of each by its
+    /// own property. A hidden one is not bound, so its attributes say nothing until its class is.
+    /// </summary>
+    [Theory]
+    [InlineData("UserTenancy", "Tenancy: Tenant! Note??", "UserTenancy: Tenant! Id??")]
+    [InlineData("OrderPeriod", "Period: From! To??", "OrderPeriod: From! To??")]
+    [InlineData("Measured", "Sized: Size??", "Measured: Size!")]
+    [InlineData("Loose", "Keyed: Key?? Text??", "Loose: Key??")]
+    [InlineData("Loose bound, [FromQuery] Keyed", "Keyed: Key! Text??", "Loose: Key??")]
+    public void Each_Record_That_Has_The_Member_Says_What_Its_Own_Property_Does(string type, string below, string own)
+    {
+        var model = Extract($"[HttpGet] public int Get([FromQuery] {type} other) => 1;" + Virtual, Overridden);
+
+        foreach (var expected in (string[])[below, own])
+        {
+            var record = model.Types.OfType<RecordType>().Single(t => t.Name == expected[..expected.IndexOf(':')]);
+            Assert.Equal(expected, record.Name + ": " + string.Join(" ", record.Fields.Where(f => f.IsReadByServer)
+                .Select(f => f.Name + (f.IsRequired ? "" : "?") + (f.IsExplicitlyRequired ? "!" : "") + (f.IsNullable ? "?" : ""))));
+        }
+    }
+
     /// <summary>
     /// <c>T Value</c> of a <c>Filter&lt;int?&gt;</c> is an <c>int?</c> in the client, so its null
     /// is asked for; the record of a class derived from it has an <c>int</c>.
@@ -241,6 +300,19 @@ public sealed class RequiredByBindingTests
 
         Assert.Equal(members, string.Join(" ", operation.Parameters.Single().QueryMembers!.Select(m => m.Field + (m.IsNullable ? "?" : ""))));
         Assert.Equal(fields, string.Join(" ", model.Types.OfType<RecordType>().Single(t => t.Name == record).Fields.Select(f => f.Name + (f.IsNullable ? "?" : ""))));
+    }
+
+    [Fact]
+    public void In_A_Json_Body_An_Override_Inherits_Required_But_Not_JsonRequired()
+    {
+        var model = Extract(
+            "[HttpPost] public int Get(Draft draft) => 1;" + Virtual,
+            """
+            public class DraftBase { [Required] public virtual int? A { get; set; } [System.Text.Json.Serialization.JsonRequired] public virtual int? B { get; set; } }
+            public class Draft : DraftBase { public override int? A { get; set; } public override int? B { get; set; } }
+            """);
+
+        Assert.Equal("A! B?", Fields(model, "Draft"));
     }
 
     [Fact]

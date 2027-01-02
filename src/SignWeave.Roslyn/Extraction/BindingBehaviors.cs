@@ -53,7 +53,8 @@ internal static class BindingBehaviors
 
     private static BindingBehavior? Own(ISymbol symbol)
     {
-        foreach (var attribute in symbol.GetAttributes())
+        // A class is walked with its bases by the caller; a property has those of what it overrides.
+        foreach (var attribute in InheritedAttributes.Of(symbol))
         {
             if (!Derives(attribute.AttributeClass, BindingBehaviorAttribute))
                 continue;

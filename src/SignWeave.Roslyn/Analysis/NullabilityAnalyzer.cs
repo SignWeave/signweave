@@ -154,20 +154,13 @@ internal static class NullabilityAnalyzer
         return type.NullableAnnotation == NullableAnnotation.Annotated && !type.IsValueType;
     }
 
-    /// <summary>Whether the property has <c>[Required]</c> or <c>[JsonRequired]</c>.</summary>
+    /// <summary>
+    /// Whether the property has <c>[Required]</c>, also from a property it overrides, as model
+    /// validation reads it, or <c>[JsonRequired]</c>, which the serializer reads on the property alone.
+    /// </summary>
     public static bool HasRequiredAttribute(IPropertySymbol prop)
-    {
-        foreach (var attr in prop.GetAttributes())
-        {
-            var name = attr.AttributeClass?.ToDisplayString();
-            if (name is "System.ComponentModel.DataAnnotations.RequiredAttribute"
-                or "System.Text.Json.Serialization.JsonRequiredAttribute")
-            {
-                return true;
-            }
-        }
-        return false;
-    }
+        => Extraction.InheritedAttributes.Of(prop).Any(a => a.AttributeClass?.ToDisplayString() == RequiredAttribute)
+           || prop.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == "System.Text.Json.Serialization.JsonRequiredAttribute");
 
     /// <summary>
     /// Finds the primary-constructor parameter backing a positional record
