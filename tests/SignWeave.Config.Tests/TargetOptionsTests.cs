@@ -301,4 +301,21 @@ public sealed class TargetOptionsTests
     [InlineData("", false)]
     public void CSharpNames_IsValidIdentifier(string value, bool expected)
         => Assert.Equal(expected, CSharpNames.IsValidIdentifier(value));
+
+    /// <summary>#319: the default is the project's name wherever that is a namespace, and becomes one otherwise.</summary>
+    [Theory]
+    [InlineData("Shop", "Shop.Client")]
+    [InlineData("MyCompany.Shop_Api", "MyCompany.Shop_Api.Client")]
+    [InlineData("record", "record.Client")]
+    [InlineData("Überblick", "Überblick.Client")]
+    [InlineData("my-shop", "my_shop.Client")]
+    [InlineData("My Shop.Api-v2", "My_Shop.Api_v2.Client")]
+    [InlineData("2nd.Shop", "_2nd.Shop.Client")]
+    [InlineData("new.shop", "_new.shop.Client")]
+    [InlineData("Shop..Api", "Shop._.Api.Client")]
+    public void The_Default_Root_Namespace_Is_A_Namespace(string project, string expected)
+    {
+        Assert.Equal(expected, DotNetTargetOptions.DefaultRootNamespace(project));
+        Assert.True(CSharpNames.IsValidNamespace(expected));
+    }
 }

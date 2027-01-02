@@ -58,7 +58,7 @@ internal static class TargetRouter
             Adapters.DotNet => DotNetGen.Generate(model, new DotNetOptions
             {
                 GeneratorVersion = options.GeneratorVersion,
-                RootNamespace = options.RootNamespace ?? $"{options.SourceProjectName}.Client",
+                RootNamespace = options.RootNamespace ?? DotNetTargetOptions.DefaultRootNamespace(options.SourceProjectName),
                 ClientName = options.ClientName,
                 PackageVersions = options.DotNet.PackageVersions,
                 CentralPackageManagement = options.DotNet.CentralPackageManagement,

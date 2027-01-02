@@ -236,7 +236,7 @@ dotnet add path/to/App.csproj reference path/to/Backend.Client/Backend.Client.cs
 
 If you created a project with the template instead (step 1), do not reference that project: it compiles nothing itself. Reference the class library it generates, by default `generated/Backend.Client.csproj` under its folder. Give the template's project another name than the client, such as `-o Backend.Client.Generator`, so that the two are not both called `Backend.Client`.
 
-The output is a class library for `netstandard2.0`, `net8.0` and `net10.0`, named `<Backend>.Client` after the backend project; that is also its root namespace. The backend of the examples is the project `Notebook`, so the client is `Notebook.Client`. Its types are in these namespaces:
+The output is a class library for `netstandard2.0`, `net8.0` and `net10.0`, named `<Backend>.Client` after the backend project (a `_` stands for what a namespace cannot have); that is also its root namespace. The backend of the examples is the project `Notebook`, so the client is `Notebook.Client`. Its types are in these namespaces:
 
 | Namespace | What is in it |
 |---|---|

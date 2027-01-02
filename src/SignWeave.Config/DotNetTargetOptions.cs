@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Text.RegularExpressions;
+using Microsoft.CodeAnalysis.CSharp;
 
 namespace SignWeave.Config;
 
@@ -29,7 +30,7 @@ public sealed record DotNetTargetOptions
 
     private static readonly IReadOnlyDictionary<string, string> NoVersions = new ReadOnlyDictionary<string, string>(new Dictionary<string, string>());
 
-    /// <summary>Root namespace of the generated client (default <c>{SourceProject}.Client</c>).</summary>
+    /// <summary>Root namespace of the generated client (default: <see cref="DefaultRootNamespace"/>).</summary>
     public string? RootNamespace { get; init; }
 
     /// <summary>
@@ -51,6 +52,27 @@ public sealed record DotNetTargetOptions
     /// them itself (#127).
     /// </summary>
     public bool CentralPackageManagement { get; init; }
+
+    /// <summary>
+    /// The root namespace without <see cref="RootNamespace"/>: <c>{SourceProject}.Client</c>, as it
+    /// is where that is a C# namespace. Otherwise each part between the dots becomes an identifier
+    /// (#319), the way Visual Studio names the namespace of such a project: a character an
+    /// identifier cannot have is a <c>_</c>, and a part that begins with a digit, is a keyword or
+    /// is empty gets one in front. <c>my-shop</c> gives <c>my_shop.Client</c>.
+    /// </summary>
+    public static string DefaultRootNamespace(string sourceProjectName)
+    {
+        var name = $"{sourceProjectName}.Client";
+        return CSharpNames.IsValidNamespace(name) ? name : string.Join('.', name.Split('.').Select(Identifier));
+    }
+
+    private static string Identifier(string part)
+    {
+        if (CSharpNames.IsValidIdentifier(part))
+            return part;
+        var replaced = string.Concat(part.Select(c => SyntaxFacts.IsIdentifierPartCharacter(c) ? c : '_'));
+        return CSharpNames.IsValidIdentifier(replaced) ? replaced : "_" + replaced;
+    }
 
     public static DotNetTargetOptions From(TargetConfig? target) => new()
     {

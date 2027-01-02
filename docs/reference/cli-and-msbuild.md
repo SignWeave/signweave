@@ -268,7 +268,7 @@ You can list multiple `<SignWeaveBackend>` items — one client csproj can emit 
 | `GeneratorTarget` | `typescript` | An adapter (`typescript`, `dotnet`, `vue`, `react`), or the `name` of a target in `Config` (see [Targets](configuration.md#targets-name-adapter-output)). |
 | `OutputDir` | (empty) | Absolute or relative output folder. Will be created. Empty: the target's `output` from `Config`, else `$(MSBuildProjectDirectory)\generated`. |
 | `Config` | (empty) | Optional path to a [`signweave.yaml`](configuration.md). |
-| `RootNamespace` | `<BackendName>.Client` | Only used by the `dotnet` adapter. Overrides the [`rootNamespace` target option](configuration.md#dotnet). |
+| `RootNamespace` | `<BackendName>.Client`, with a `_` for what a namespace cannot have | Only used by the `dotnet` adapter. Overrides the [`rootNamespace` target option](configuration.md#dotnet). |
 | `ClientName` | `<BackendName>` (sanitized: `My.Backend` gives `MyBackend`) | Only used by the `dotnet` adapter. Overrides the [`clientName` target option](configuration.md#dotnet). |
 
 - The task writes a file only when its content changed, so tools that watch the output are not triggered by a build that changes nothing.
