@@ -51,6 +51,16 @@ public sealed class TargetRouterTests
         Assert.DoesNotContain(files, f => f.RelativePath.Contains("ShopBackend", StringComparison.Ordinal));
     }
 
+    /// <summary>#319: a project whose name is no namespace.</summary>
+    [Fact]
+    public void Dotnet_Makes_A_Namespace_Of_The_Project_Name()
+    {
+        var files = TargetRouter.Route("dotnet", EmptyModel(), new RouteOptions { SourceProjectName = "my-shop", GeneratorVersion = "0.1.0-test" });
+
+        Assert.Contains(files, f => f.Contents.Contains("namespace my_shop.Client", StringComparison.Ordinal));
+        Assert.Contains(files, f => f.RelativePath == "my_shop.Client.csproj");
+    }
+
     [Theory]
     [InlineData("Meta.Client", "Yaml.Client", "Meta.Client")]
     [InlineData(null, "Yaml.Client", "Yaml.Client")]

@@ -77,7 +77,7 @@ internal static class Naming
     /// <c>"MyCompany_Core"</c>. A leading digit is prefixed with `_` since C# identifiers can't start
     /// with one. An empty or all-invalid-characters input falls back to `_`.
     ///
-    /// Deliberately independent of the `RootNamespace` fallback (`SignWeave.Build.TargetRouter`):
+    /// Deliberately independent of the `RootNamespace` fallback (`DotNetTargetOptions.DefaultRootNamespace`):
     /// that value governs `namespace X;` declarations, where dotted names are valid C# and
     /// should be preserved as-is.
     /// </summary>

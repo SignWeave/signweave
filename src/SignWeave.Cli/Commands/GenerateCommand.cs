@@ -254,7 +254,7 @@ internal static class GenerateCommand
             Adapters.DotNet => DotNetGenerator.Generate(extraction.Model, new DotNetOptions
             {
                 GeneratorVersion = version,
-                RootNamespace = dotnetOptions.RootNamespace ?? $"{sourceName}.Client",
+                RootNamespace = dotnetOptions.RootNamespace ?? DotNetTargetOptions.DefaultRootNamespace(sourceName),
                 ClientName = dotnetOptions.ClientName,
                 PackageVersions = dotnetOptions.PackageVersions,
                 CentralPackageManagement = dotnetOptions.CentralPackageManagement,
