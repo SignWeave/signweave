@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### BREAKING
+- **Patterns:** `X.**` in `include`, `exclude` and `operations` matches `X` and what is below it, as documented, and no longer a name that only begins with the same letters (#476, [Filters](docs/reference/configuration.md#filters-include-and-exclude)). `MyCompany.Api.**` also matched `MyCompany.ApiInternal.Report`, and a leading `**.Order` also `MyCompany.PurchaseOrder`.
+  - **Who is affected:** a `signweave.yaml` with such a pattern and a backend with such a name next to the one that is meant. An `exclude` left out too much, so the client gains types and controllers; an `include` let in too much, so it loses them. An action that a pattern of `operations` matched only by its first letters has the kind of its HTTP method again.
+  - **To adapt:** name the other namespace as well where its types belong in the client (`include: ["MyCompany.Api.**", "MyCompany.ApiInternal.**"]`). `MyCompany.Api**`, without the dot, matches every name that begins with these letters. `signweave inspect --explain` says which pattern decides about a type.
+
 ## [1.0.0-beta.3] - 2027-01-01
 
 ### BREAKING
