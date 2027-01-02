@@ -127,11 +127,11 @@ PRs are rebase-merged into `main`. Release tags follow [Semantic Versioning](htt
    - for the first stable version, also remove what is said about pre-releases and the beta (`git grep -niE "pre-release|--prerelease|\bbeta\b" -- "*.md" ":!CHANGELOG.md" ":!docs/adr"`). What it finds about older versions, as in the migration guide, stays.
 
    Merge it once CI is green.
-2. Optional dry run: start the *Release* workflow manually (`gh workflow run release.yml`). It builds, packs, writes the release notes, scans, and runs the tests, without publishing anything.
+2. Optional dry run: start the *Release* workflow manually (`gh workflow run release.yml`). It builds, packs, writes the release notes, scans, downloads the packages as the publishing jobs do, and runs the tests, without publishing anything.
 3. On an up-to-date `main`, tag the last commit of that PR and push the tag: `git tag -a v1.0.0-beta.3 -m "v1.0.0-beta.3" && git push origin v1.0.0-beta.3`.
 4. [`.github/workflows/release.yml`](.github/workflows/release.yml) then runs against the tagged commit:
    - builds and packs it, and checks that every package and every SignWeave assembly inside carries the tag's version;
-   - runs the privacy scan and stores the packages;
+   - runs the privacy scan and stores the packages; the later jobs download them by the ID they were stored under, so no other job of the run can put packages of its own in their place;
    - runs the tests on Linux and Windows in jobs of their own, so no test can change the files that are packed;
    - publishes the packages to nuget.org once all of that is green;
    - then creates the GitHub release, with that version's CHANGELOG section as notes and the packages attached. GitHub accepts 125,000 characters there: of a longer section, the notes have the first paragraph or the first sentence of every entry and a link to the whole one ([`release-notes.py`](.github/scripts/release-notes.py)).

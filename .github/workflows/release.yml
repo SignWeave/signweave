@@ -22,6 +22,10 @@ jobs:
   pack:
     name: Build, pack & scan
     runs-on: ubuntu-latest
+    outputs:
+      # The packages this job built and scanned. Every later job downloads them by this ID: a
+      # name could be taken over by an artifact that another job of the run stores (#465).
+      artifact-id: ${{ steps.packages.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -66,11 +70,34 @@ jobs:
       # Kept for a week only: a release's packages are on nuget.org and attached to its
       # GitHub release.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: packages
         with:
           name: release
           path: artifacts/
           if-no-files-found: error
           retention-days: 7
+
+  # The publishing jobs run for a tag only. This one downloads the packages as they do, in a dry
+  # run as well. Without an ID the action would download every artifact of the run.
+  download:
+    name: Download the packages
+    needs: pack
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.pack.outputs.artifact-id }}
+          path: artifacts
+
+      - name: The packages and the release notes are there
+        env:
+          ARTIFACT_ID: ${{ needs.pack.outputs.artifact-id }}
+        run: |
+          ls -R artifacts
+          [[ -n "$ARTIFACT_ID" ]]
+          compgen -G "artifacts/*.nupkg" > /dev/null
+          [[ -s artifacts/release-notes.md ]]
 
   # The whole suite, in the same parallel jobs as in ci.yml. All test projects at once on one
   # runner take many times as long each, and ran into their time limits.
@@ -101,7 +128,7 @@ jobs:
   # accepts. A version there cannot be deleted.
   publish-nuget-org:
     name: Publish to nuget.org
-    needs: [pack, linux, windows]
+    needs: [pack, download, linux, windows]
     # A manual run started on a tag is a dry run as well.
     if: github.event_name == 'push' && github.ref_type == 'tag'
     runs-on: ubuntu-latest
@@ -110,7 +137,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: release
+          artifact-ids: ${{ needs.pack.outputs.artifact-id }}
           path: artifacts
 
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
@@ -131,14 +158,15 @@ jobs:
   # After nuget.org: a release on GitHub then always has packages that can be installed.
   github-release:
     name: Create the GitHub release
-    needs: publish-nuget-org
+    # pack for the ID of its packages: without it here, the ID would be empty.
+    needs: [pack, publish-nuget-org]
     runs-on: ubuntu-latest
     permissions:
       contents: write   # create the GitHub release
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: release
+          artifact-ids: ${{ needs.pack.outputs.artifact-id }}
           path: artifacts
 
       - name: Create GitHub release
