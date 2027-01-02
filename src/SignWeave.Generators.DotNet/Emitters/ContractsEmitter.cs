@@ -330,8 +330,10 @@ internal static class ContractsEmitter
             ? GetBaseForwardedFields(grandBaseTypeId, baseOfVariant, recordsById, shapes, initFields)
             : [];
 
-        // An init property of a base is inherited as it is: nothing passes it on (#293).
-        return TypeShapes.Merge(grandBaseFields.Concat(FieldsOf(baseRecord, shapes, initFields)));
+        // An init property of a base is inherited as it is: nothing passes it on (#293). A field
+        // the base record declares again is the property of its own base, with that one's type.
+        var inherited = grandBaseFields.Select(f => f.Name).ToHashSet(StringComparer.Ordinal);
+        return [.. grandBaseFields, .. FieldsOf(baseRecord, shapes, initFields).Where(f => !inherited.Contains(f.Name))];
     }
 
     /// <summary>The record's own fields that are parameters: <see cref="FieldsOf(RecordType, TypeShapes)"/> without the init properties.</summary>

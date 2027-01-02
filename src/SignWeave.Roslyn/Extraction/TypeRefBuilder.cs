@@ -53,7 +53,7 @@ internal static class TypeRefBuilder
             return new ArrayTypeRef
             {
                 Element = Build(array.ElementType, registry, json),
-                ElementNullable = array.ElementType.NullableAnnotation == NullableAnnotation.Annotated,
+                ElementNullable = NullabilityAnalyzer.IsNullable(array.ElementType),
             };
         }
 
@@ -212,7 +212,7 @@ internal static class TypeRefBuilder
         result = new ListTypeRef
         {
             Element = Build(element, registry, json),
-            ElementNullable = element.NullableAnnotation == NullableAnnotation.Annotated,
+            ElementNullable = NullabilityAnalyzer.IsNullable(element),
             Shape = shape.Value,
         };
         return true;
@@ -237,7 +237,7 @@ internal static class TypeRefBuilder
         result = new ListTypeRef
         {
             Element = Build(element, registry, json),
-            ElementNullable = element.NullableAnnotation == NullableAnnotation.Annotated,
+            ElementNullable = NullabilityAnalyzer.IsNullable(element),
             Shape = CollectionShape.Enumerable,
         };
         return true;
@@ -263,7 +263,7 @@ internal static class TypeRefBuilder
         {
             Key = Build(named.TypeArguments[0], registry, json),
             Value = Build(value, registry, json),
-            ValueNullable = value.NullableAnnotation == NullableAnnotation.Annotated,
+            ValueNullable = NullabilityAnalyzer.IsNullable(value),
         };
         return true;
     }
@@ -296,7 +296,7 @@ internal static class TypeRefBuilder
             {
                 Key = Build(key, registry, json: true),
                 Value = Build(element, registry, json: true),
-                ValueNullable = element.NullableAnnotation == NullableAnnotation.Annotated,
+                ValueNullable = NullabilityAnalyzer.IsNullable(element),
             };
             return true;
         }
@@ -308,7 +308,7 @@ internal static class TypeRefBuilder
         result = new ListTypeRef
         {
             Element = Build(element, registry, json: true),
-            ElementNullable = element.NullableAnnotation == NullableAnnotation.Annotated,
+            ElementNullable = NullabilityAnalyzer.IsNullable(element),
             Shape = readOnly ? CollectionShape.ReadOnlyList
                 : Implements("System.Collections.Generic.ISet<T>") ? CollectionShape.Set
                 : Implements("System.Collections.Generic.IList<T>") ? CollectionShape.List
