@@ -154,6 +154,50 @@ internal static class NullabilityAnalyzer
         => Extraction.InheritedAttributes.Of(param).Any(a => Derives(a.AttributeClass, BindRequiredAttribute));
     private const string RequiredAttribute = "System.ComponentModel.DataAnnotations.RequiredAttribute";
 
+    /// <summary>
+    /// Whether the server accepts a request without a body for a parameter it reads from the body
+    /// (#337). Established against a hosted backend (<c>OptionalBodyBindingTests</c>); the same
+    /// with and without <c>[ApiController]</c>.
+    /// <list type="bullet">
+    ///   <item><c>[Required]</c>, also on the parameter an override overrides, refuses it.
+    ///   <c>[BindRequired]</c> does not: it asks for a key, and a body has none.</item>
+    ///   <item><c>EmptyBodyBehavior.Disallow</c> refuses it. <c>Allow</c> accepts it, but the
+    ///   null is refused for a reference annotated as never null. Both count on the parameter
+    ///   itself only: the framework does not inherit them. An attribute derived from
+    ///   <c>[FromBody]</c> may set one in its constructor, which is not read, so the body stays
+    ///   required.</item>
+    ///   <item>Otherwise a nullable parameter accepts it, and one with a C# default.</item>
+    /// </list>
+    /// A reference in code without nullable annotations is not nullable here: the framework
+    /// refuses it like one that is never null, unless <c>MvcOptions.AllowEmptyInputInBodyModelBinding</c>
+    /// is set, which is not read.
+    /// </summary>
+    public static bool IsOptionalBody(IParameterSymbol param)
+    {
+        if (Extraction.InheritedAttributes.Of(param).Any(a => Derives(a.AttributeClass, RequiredAttribute)))
+            return false;
+
+        // Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior: Default is 0.
+        const int Allow = 1, Disallow = 2;
+        var fromBody = param.GetAttributes().FirstOrDefault(a => Derives(a.AttributeClass, FromBodyAttribute));
+        var behavior = fromBody?.NamedArguments.FirstOrDefault(argument => argument.Key == "EmptyBodyBehavior").Value.Value;
+        if (behavior is null && fromBody is not null && fromBody.AttributeClass!.ToDisplayString() != FromBodyAttribute)
+            return false;
+        return behavior switch
+        {
+            Disallow => false,
+            Allow when !IsNonNullableReference(param.Type) => true,
+            _ => (IsNullable(param) && !IsUnannotatedTypeParameter(param)) || param.HasExplicitDefaultValue,
+        };
+
+        // The T of a base in code without annotations: the framework looks at the base's
+        // parameter, which says nothing about null, whatever "Base<Item?>" gives it.
+        static bool IsUnannotatedTypeParameter(IParameterSymbol param)
+            => param.Type.IsReferenceType && param.OriginalDefinition.Type is ITypeParameterSymbol { NullableAnnotation: NullableAnnotation.None };
+    }
+
+    private const string FromBodyAttribute = "Microsoft.AspNetCore.Mvc.FromBodyAttribute";
+
     private static bool Derives(INamedTypeSymbol? type, string baseName)
     {
         for (var current = type; current is not null; current = current.BaseType)

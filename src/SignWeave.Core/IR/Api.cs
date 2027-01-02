@@ -269,6 +269,15 @@ public sealed record RestBody
     public required TypeRef Type { get; init; }
 
     public required string ContentType { get; init; }
+
+    /// <summary>
+    /// Whether the server accepts a request without a body (ADR 0002, addendum of #337): the
+    /// action gets null then, or the default of its parameter. A client lets the caller leave the
+    /// body out or pass null, and sends neither a body nor a content type for both. There is no
+    /// flag for a JSON <c>null</c>: no client sends one for an optional body, and a body that is
+    /// not optional has no null in the client's types.
+    /// </summary>
+    public bool IsOptional { get; init; }
 }
 
 /// <summary>

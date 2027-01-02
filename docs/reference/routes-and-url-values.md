@@ -148,6 +148,20 @@ An attribute that names a source decides: `[FromRoute]`, `[FromQuery]`, `[FromHe
 - **A type the backend parses itself is a `string` in the client:** one with a public static `TryParse(string, out T)` (with or without an `IFormatProvider`), one that implements `IParsable<T>` (an explicit implementation counts), and one with a `[TypeConverter]` on itself or a base class. The framework hands the text of the route or query value to that code, and only it knows which texts it takes, so the caller passes that text. This holds with and without `[ApiController]`.
 - **A model binder of its own** (`[ModelBinder(typeof(X))]` on the parameter, on its type or on a base of the type) is the parameter's source. Such a parameter is never an inferred body; it is the path or query parameter it would be otherwise. In the query, without a source attribute, it is a `string`; with `[FromQuery]` it is sent as the default binder reads it. Either way warning `SW2023` says that only the binder knows what it reads (#290).
 - **A body whose name is a route placeholder:** for `[HttpPost("{item}")] Save(Item item)` the client sends `item` as the body. Nothing fills the placeholder then, and it is sent as written (`/items/{item}`), which the route still matches; warning `SW2012` says so. Put `[FromRoute]` on the parameter to read it from the route.
+- **A body the server does not need** can be left out (#337): `poke(id, body?: LanternDraft | null)`, in .NET `PokeAsync(int id, LanternDraft? body = null, …)`. Without it, or with `null`, the request has neither a body nor a `Content-Type`, and the action gets `null`, or the C# default of its parameter. This is the same with and without `[ApiController]`:
+
+  | The body parameter | In the client |
+  |---|---|
+  | `Item?`, `int?`, `List<int>?`, with or without `= null` | optional |
+  | Any type with a C# default (`int count = 5`) | optional |
+  | `EmptyBodyBehavior = EmptyBodyBehavior.Allow` on a value type, or on a reference in code without nullable annotations | optional |
+  | `[Required]`, or `EmptyBodyBehavior.Disallow`, also on an `Item?` | required |
+  | Any other, also a reference in code without nullable annotations | required |
+
+  - **Required all the same:** where another action answers the same method and route, also one the client leaves out. `[Consumes]` tells the two apart by the content type, and a request without a body has none: the server would answer it with an error, or run the other action.
+  - **The place in the method** is that of a required body. Where a required parameter follows it (the `params` object in TypeScript, a header parameter in .NET), pass `null` for no body: `order(id, null, { count: 2 })`.
+  - **Not read:** `MvcOptions.AllowEmptyInputInBodyModelBinding`. With it the server accepts more requests without a body than the client lets you send.
+  - **Before .NET 7** the framework did not look at the `?`. A backend on such a version refuses a request without a body for an `Item?` too, so pass one there.
 - **A body on `GET` or `HEAD`:** `[HttpGet] Search(Filter filter)` and `[HttpGet] Get(int[] ids)` read a body, and so does an explicit `[FromBody]` there. A browser cannot send one: `fetch` refuses a body on these methods. In `typescript`, `vue` and `react` such an operation is left out of the client. The .NET client keeps it and sends the body; on .NET Framework `HttpClient` refuses that too. Warning `SW2013` reports the action for every target. Read the parameter from the query (`[FromQuery]`) instead.
 
 **Without `[ApiController]`** the framework infers nothing, and it never reads a body without `[FromBody]`. A parameter that names no source is bound from a form, the route and the query, in that order, on every HTTP method. `[ApiController]` is the attribute itself, one derived from it, or any attribute that implements `IApiBehaviorMetadata`, on the class, a base class or the assembly.

@@ -72,3 +72,36 @@ A body (#246) and the result of a hub method (#474) of code without nullable ann
 **The alternative,** the `?` in the .NET client only: TypeScript would have gone on to say `string` for a null that arrives, and the two clients would have disagreed about one member. A hint in the configuration to keep the old types was left out: a backend that means "never null" can say so with annotations or `[Required]`.
 
 **Breaking** for the clients of a backend without annotations, for every member of a reference type it sends. A backend with annotations gets the same client as before.
+
+## Addendum (2027-01-02): a body the server does not need (#337)
+
+`RestBody` had a type and a content type, and nothing that said whether the request needs it. `Poke([FromBody] LanternDraft? wish)` was `poke(body: LanternDraft)` and `PokeAsync(LanternDraft body)`, so the action's "no wish" could not be sent. Measured with ASP.NET Core 10 (`OptionalBodyBindingTests`), what a parameter gets from a request without a body, which has no content type either:
+
+| The body parameter | Without a body | JSON `null` |
+|---|---|---|
+| `T?`: a class, a struct, an enum, `int?`, `string?`, a list, `JsonElement?`, with or without `= null` | `null` | `null` |
+| `T`, annotated as never null, or in code without nullable annotations | 415 | 400 |
+| `int count = 5` | 5 | 400 |
+| `T wish = null!` | `null` | `null` |
+| `[Required] T?`, also on the parameter an override overrides | 400 | 400 |
+| `[BindRequired] T?` | `null` | `null` |
+| `EmptyBodyBehavior.Disallow` on a `T?` | 415 | 400 |
+| `EmptyBodyBehavior.Allow` on an `int`, on a reference in code without annotations | 0, `null` | 400, `null` |
+| `EmptyBodyBehavior.Allow` on a reference that is never null | 400 | 400 |
+
+Without `[ApiController]` and with `SuppressModelStateInvalidFilter` nothing that is accepted is refused; some refused requests run the action with an invalid model state instead. `EmptyBodyBehavior` of an overridden parameter does not count, its `[Required]` does. A `Content-Type` without a body gives an `int count = 5` a 0 and not its 5. Of two actions on one route that `[Consumes]` tells apart, a request without a content type is an `AmbiguousMatchException` where both have the attribute, and reaches the one without it otherwise, with a 200. Before .NET 7 the framework did not look at the `?` or the default (read in its source, not measured).
+
+**Decision** (IR addition):
+
+- **`RestBody.IsOptional`** is set where a request without a body reaches the action with a valid model state (`NullabilityAnalyzer.IsOptionalBody`). Where the source leaves it in doubt the body stays required, as it was: a reference in code without nullable annotations, an attribute derived from `[FromBody]`, which may set the behavior in its constructor, and `MvcOptions.AllowEmptyInputInBodyModelBinding`, which is not read.
+- **Where another action answers the same method and route the body is required too** (`SharedRoutes`), whichever controller has it and also where the target leaves it out. Without a body the request could run that action, and the caller would get its 200.
+- **One flag and not two.** A body has no key that is there or not. What a client can leave out is the body, and a JSON `null` says nothing else to a parameter that takes both. So a caller's `null` and a body left out are one request, without a body and without a content type. It is the one form every optional body accepts.
+- **The body keeps its place** (ADR 0044): `body?: T | null`, and `T? body = null`. Where a required parameter follows, neither language allows a default there. The body is then `T | null | undefined`, or `T?` without a default, and the caller passes the null.
+
+**Dropped:**
+
+- **An optional body behind the required parameters.** It would change places with `params`, or with a header parameter in .NET. A call written before could then compile and send something else: a `string? body` and a `string key` are both a text.
+- **A JSON `null` for `null`.** An `int count = 5` and an `int` with `EmptyBodyBehavior.Allow` refuse it, and to every other optional body it is the same as none.
+- **Reading `AllowEmptyInputInBodyModelBinding`.** It opens every body of the backend at once, and the client has never lacked a body that such a backend asks for.
+
+**Consequences:** a call that passes a body compiles as before, and its request is the same to the byte. The Variables type of a mutation has `body?: T | null | undefined`, and a class that implements the interface of a .NET client needs the `?`. In the TypeScript family an operation with an optional body on `GET` or `HEAD` is still left out (`SW2013`).

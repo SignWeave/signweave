@@ -30,9 +30,11 @@ internal static class RestExtractor
         ServiceRegistrations? services = null,
         OperationClassifier? classifier = null,
         SemanticModels? models = null,
-        ICollection<GlobalResponse>? reachedGlobals = null)
+        ICollection<GlobalResponse>? reachedGlobals = null,
+        Lazy<SharedRoutes>? sharedRoutes = null)
     {
         classifier ??= OperationClassifier.None;
+        sharedRoutes ??= new Lazy<SharedRoutes>(() => SharedRoutes.Of([controller], suppressAsyncSuffix));
         appResponses ??= AppResponses.None;
         services ??= ServiceRegistrations.None;
         // Apply filter: skip excluded controllers entirely.
@@ -73,6 +75,12 @@ internal static class RestExtractor
                 diagnostics?.Add(diagnostic);
             if (built is var (operation, writesBody, isRenamed))
             {
+                // Without a body there is no content type, and the request may reach the other action (#337).
+                if (operation.Body is { IsOptional: true } body
+                    && sharedRoutes.Value.IsShared(controller, member, operation.Method, FullRoute(routePrefix, operation.Path)))
+                {
+                    operation = operation with { Body = body with { IsOptional = false } };
+                }
                 // A query someone classified against its HTTP method's default, which the TanStack
                 // Query building blocks cannot cache (ADR 0041). A query by its method gets no entry
                 // silently, also where an attribute or a pattern repeats the default (SW2034, SW5005):
@@ -368,14 +376,14 @@ internal static class RestExtractor
     /// What two routes have in common when every path that matches one matches the other: the
     /// text in lower case, and of each placeholder what restricts it, without its name.
     /// </summary>
-    private static string RouteShape(string route)
+    internal static string RouteShape(string route)
         => string.Concat(RouteTemplate.Parse(route).Select(part => part.ParameterName is null
             ? part.Text.ToLowerInvariant()
             : "{" + (part.IsCatchAll ? "*" : "") + string.Join(":", part.Constraints ?? []).ToLowerInvariant()
                 + (part.IsOptional ? "?" : "") + (part.HasDefault ? "=" : "") + "}"));
 
     /// <summary>The whole route template of an operation: the controller's prefix and its own path, or its absolute path alone.</summary>
-    private static string FullRoute(string routePrefix, string path)
+    internal static string FullRoute(string routePrefix, string path)
         => string.Join("/", new[] { path.StartsWith('/') ? string.Empty : routePrefix.Trim('/'), path.Trim('/') }.Where(part => part.Length > 0));
 
     /// <summary>The method's parameter types, as C# writes them.</summary>
@@ -633,11 +641,7 @@ internal static class RestExtractor
             {
                 canBeRefused = true;
                 bodyParameter = (param, IsInferred: false);
-                body = new RestBody
-                {
-                    Type = TypeRefBuilder.BuildJson(param.Type, registry),
-                    ContentType = "application/json",
-                };
+                body = JsonBody(param, registry);
                 continue;
             }
 
@@ -736,11 +740,7 @@ internal static class RestExtractor
 
                 canBeRefused = true;
                 bodyParameter ??= (param, IsInferred: true);
-                body ??= new RestBody
-                {
-                    Type = TypeRefBuilder.BuildJson(param.Type, registry),
-                    ContentType = "application/json",
-                };
+                body ??= JsonBody(param, registry);
                 continue;
             }
 
@@ -875,8 +875,10 @@ internal static class RestExtractor
             var keepsIt = filter.Adapter == SignWeave.Config.Adapters.DotNet;
             report?.Invoke(
                 DiagnosticCatalog.BodyOnGet,
-                $"The action reads '{bodyOf.Name}' from the body of a {verb} request: {why}. The server answers a request without that body with an error, "
-                + $"and a browser cannot send one: fetch refuses a body on GET and HEAD. "
+                $"The action reads '{bodyOf.Name}' from the body of a {verb} request: {why}. "
+                + (body is { IsOptional: true }
+                    ? "The server accepts a request without that body, but a browser cannot send one: fetch refuses a body on GET and HEAD. "
+                    : "The server answers a request without that body with an error, and a browser cannot send one: fetch refuses a body on GET and HEAD. ")
                 + (keepsIt
                     ? "The .NET client sends the body; on .NET Framework HttpClient refuses it too, so there the method throws. "
                     : "The operation is left out of the client. ")
@@ -2363,6 +2365,14 @@ internal static class RestExtractor
             .Where(part => part.ParameterName is not null)
             .Select(part => part.ParameterName!)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The JSON body the parameter is read from.</summary>
+    private static RestBody JsonBody(IParameterSymbol parameter, TypeRegistry registry) => new()
+    {
+        Type = TypeRefBuilder.BuildJson(parameter.Type, registry),
+        ContentType = "application/json",
+        IsOptional = NullabilityAnalyzer.IsOptionalBody(parameter),
+    };
 
     private static bool HasAttribute(ISymbol symbol, string fullName)
     {
