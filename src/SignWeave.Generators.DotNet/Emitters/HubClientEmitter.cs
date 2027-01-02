@@ -205,7 +205,7 @@ internal static class HubClientEmitter
                 sb.Append("        await ").Append(names.Connection).Append(".InvokeAsync(\"").Append(method.InvocationName ?? method.Name).Append("\"").Append(argList)
                   .Append(", ").Append(names.CancellationToken).AppendLine(").ConfigureAwait(false);");
             else
-                sb.Append("        return await ").Append(names.Connection).Append(".InvokeAsync<").Append(CSharpTypeRenderer.Render(method.ReturnType, typeNames)).Append(">(\"")
+                sb.Append("        return await ").Append(names.Connection).Append(".InvokeAsync<").Append(ResultType(method, method.ReturnType, typeNames)).Append(">(\"")
                   .Append(method.InvocationName ?? method.Name).Append("\"").Append(argList).Append(", ").Append(names.CancellationToken).AppendLine(").ConfigureAwait(false);");
 
             sb.AppendLine("    }");
@@ -420,8 +420,12 @@ internal static class HubClientEmitter
     {
         if (method.ReturnType is null)
             return "global::System.Threading.Tasks.Task";
-        return $"global::System.Threading.Tasks.Task<{CSharpTypeRenderer.Render(method.ReturnType, typeNames)}>";
+        return $"global::System.Threading.Tasks.Task<{ResultType(method, method.ReturnType, typeNames)}>";
     }
+
+    /// <summary>The result of a server method, nullable where the server's can be null (#474).</summary>
+    private static string ResultType(HubMethod method, TypeRef type, TypeNameResolver typeNames)
+        => CSharpTypeRenderer.Render(type, typeNames) + (method.IsReturnNullable ? "?" : "");
 
     private static string BuildHubParameterList(HubMethod method, TypeNameResolver typeNames, bool includeCancellationToken)
     {

@@ -450,6 +450,12 @@ public sealed record HubMethod
     /// <summary>Null for fire-and-forget methods (no await-able return).</summary>
     public TypeRef? ReturnType { get; init; }
 
+    /// <summary>
+    /// Whether the result may be null (<c>Task&lt;Message?&gt;</c>, <c>int?</c>), as
+    /// <see cref="HubParameter.IsNullable"/> is for a parameter (#474). False for a method without a result.
+    /// </summary>
+    public bool IsReturnNullable { get; init; }
+
     /// <summary>Reserved for v2 — SignalR streaming.</summary>
     public bool IsStreaming { get; init; }
 

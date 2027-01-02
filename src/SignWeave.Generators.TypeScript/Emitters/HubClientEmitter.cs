@@ -98,7 +98,7 @@ internal static class HubClientEmitter
                 "the server refuses a call of a user that fails it, and the promise rejects; the connection stays open.")), method.Obsolete, indent: "    ");
             sb.Append("    ").Append(TsSyntax.MethodSignatureName(methodNames[method])).Append('(');
             sb.Append(BuildParameterList(method, typeNames, TypeDirections.Sent, ParameterNames(method, ServerMethodNames), NumberWireFormat.Number));
-            sb.Append("): Promise<").Append(method.ReturnType is null ? "void" : Received(method.ReturnType, typeNames, numbers)).AppendLine(">;");
+            sb.Append("): Promise<").Append(method.ReturnType is null ? "void" : Result(method, method.ReturnType, typeNames, numbers)).AppendLine(">;");
         }
 
         if (hub.ServerMethods.Count > 0 && hub.ReceiverMethods.Count > 0)
@@ -121,6 +121,10 @@ internal static class HubClientEmitter
     private static string Received(TypeRef type, TypeNameResolver typeNames, NumberWireFormat numbers)
         => TypeRenderer.Render(type, typeNames, numbers: NumberKinds.For(type, numbers));
 
+    /// <summary>The result of a server method, with <c>null</c> where the server's can be null (#474).</summary>
+    private static string Result(HubMethod method, TypeRef type, TypeNameResolver typeNames, NumberWireFormat numbers)
+        => Received(type, typeNames, numbers) + (method.IsReturnNullable ? " | null" : "");
+
     private static void AppendFactory(StringBuilder sb, HubContract hub, TypeNameResolver typeNames, NumberWireFormat numbers)
     {
         sb.Append("export function create").Append(hub.Name).AppendLine("HubClient(connection: HubConnection): " + hub.Name + "HubClient {")
@@ -133,7 +137,7 @@ internal static class HubClientEmitter
             var names = ParameterNames(method, ServerMethodNames);
             sb.Append("        ").Append(methodNames[method]).Append('(');
             sb.Append(BuildParameterList(method, typeNames, TypeDirections.Sent, names, NumberWireFormat.Number));
-            sb.Append("): Promise<").Append(method.ReturnType is null ? "void" : Received(method.ReturnType, typeNames, numbers)).Append("> {");
+            sb.Append("): Promise<").Append(method.ReturnType is null ? "void" : Result(method, method.ReturnType, typeNames, numbers)).Append("> {");
             sb.AppendLine();
             var args = names.Count == 0 ? "" : ", " + string.Join(", ", names);
             // SignalR calls the method by its own name, whatever the client calls it (#56).
@@ -141,7 +145,7 @@ internal static class HubClientEmitter
             if (method.ReturnType is null)
                 sb.Append("            return connection.invoke(").Append(target).Append(args).AppendLine(");");
             else
-                sb.Append("            return connection.invoke<").Append(Received(method.ReturnType, typeNames, numbers)).Append(">(").Append(target).Append(args).AppendLine(");");
+                sb.Append("            return connection.invoke<").Append(Result(method, method.ReturnType, typeNames, numbers)).Append(">(").Append(target).Append(args).AppendLine(");");
             sb.AppendLine("        },");
         }
 
