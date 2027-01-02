@@ -261,6 +261,10 @@ public static class DiagnosticCatalog
     public static readonly DiagnosticDescriptor ReferencedProjectWithoutSources =
         new("SW9010", "A referenced project has no C# source");
 
+    /// <summary><c>SW9011</c>: the process that loads the project stopped answering (#453).</summary>
+    public static readonly DiagnosticDescriptor ProjectLoadTimedOut =
+        new("SW9011", "MSBuild did not answer while the project was loaded", DiagnosticSeverity.Error);
+
     public static IReadOnlyList<DiagnosticDescriptor> All { get; } =
     [
         NoJsonRegistration,
@@ -347,5 +351,6 @@ public static class DiagnosticCatalog
         CompilerErrorsOfUnloadedCode,
         ProjectLanguageNotRead,
         ReferencedProjectWithoutSources,
+        ProjectLoadTimedOut,
     ];
 }

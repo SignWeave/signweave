@@ -88,6 +88,85 @@ public sealed class GenerateLoadDiagnosticsTests : IDisposable
         Assert.Equal(3, exit);
     }
 
+    [Fact]
+    public async Task A_Load_That_Hangs_Is_Stopped_At_The_Limit_With_Its_Processes()
+    {
+        // #453: a target that waits for something also runs in the design-time build of the load.
+        var (project, started) = await CreateHangingBackendAsync();
+
+        var run = await DotNetProcess.RunAsync(Generate(project), environment: ("SIGNWEAVE_LOAD_TIMEOUT", "45"));
+
+        Assert.Equal(3, run.ExitCode);
+        Assert.Contains("error SW9011: Backend.csproj: ", run.Stderr);
+        Assert.Contains("for 45 seconds", run.Stderr);
+        Assert.Contains("The last step it finished was the evaluation of Backend.csproj", run.Stderr);
+        Assert.False(Directory.Exists(OutDir()));
+        await AssertEndedAsync(started);
+    }
+
+    [Fact]
+    public async Task A_Cancelled_Run_Ends_The_Load_And_Writes_Nothing()
+    {
+        var (project, started) = await CreateHangingBackendAsync();
+        var stderr = new StringWriter();
+        using var cancelled = new CancellationTokenSource();
+
+        var run = GenerateCommand.RunAsync(
+            new CliOptions { Project = project, Target = "typescript", Out = OutDir() }, new StringWriter(), stderr, cancelled.Token);
+        await WaitUntilAsync(() => File.Exists(started));
+        await cancelled.CancelAsync();
+
+        Assert.Equal(130, await run.WaitAsync(TimeSpan.FromMinutes(1)));
+        Assert.Equal("error: cancelled; nothing was written.", stderr.ToString().Trim());
+        Assert.False(Directory.Exists(OutDir()));
+        // Its process ends with the last load of the other tests in this process.
+        await AssertEndedAsync(started, TimeSpan.FromMinutes(4));
+    }
+
+    private string Generate(string project)
+        => $"\"{typeof(GenerateCommand).Assembly.Location}\" generate --project \"{project}\" --target typescript --out \"{OutDir()}\"";
+
+    /// <summary>A backend whose design-time build writes a file, and its process id into it, and then waits for five minutes.</summary>
+    private async Task<(string Project, string Started)> CreateHangingBackendAsync()
+    {
+        var started = Path.Combine(_root, "started.txt");
+        var project = await CreateBackendAsync($"""
+            <UsingTask TaskName="Hang" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+              <Task><Code Type="Fragment" Language="cs"><![CDATA[
+                System.IO.File.WriteAllText(@"{started}.new", System.Diagnostics.Process.GetCurrentProcess().Id.ToString());
+                System.IO.File.Move(@"{started}.new", @"{started}");
+                System.Threading.Thread.Sleep(300000);
+              ]]></Code></Task>
+            </UsingTask>
+            <Target Name="Wait" BeforeTargets="CoreCompile" Condition="'$(DesignTimeBuild)' == 'true'"><Hang /></Target>
+            """);
+        return (project, started);
+    }
+
+    private static async Task AssertEndedAsync(string started, TimeSpan? within = null)
+    {
+        var id = int.Parse(await File.ReadAllTextAsync(started), System.Globalization.CultureInfo.InvariantCulture);
+        await WaitUntilAsync(() =>
+        {
+            try
+            {
+                using var process = System.Diagnostics.Process.GetProcessById(id);
+                return process.HasExited;
+            }
+            catch (ArgumentException)
+            {
+                return true;
+            }
+        }, within);
+    }
+
+    private static async Task WaitUntilAsync(Func<bool> condition, TimeSpan? within = null)
+    {
+        using var limit = new CancellationTokenSource(within ?? TimeSpan.FromMinutes(1));
+        while (!condition())
+            await Task.Delay(100, limit.Token);
+    }
+
     private string OutDir() => Path.Combine(_root, "out");
 
     private async Task<(int Exit, string Stderr)> GenerateAsync(string project)

@@ -11,7 +11,7 @@ That is warning `SW1001`. SignWeave reads the backend's source for the calls tha
 **`signweave.yaml` fails to parse.**
 YAML is strict about indentation and the space after `:`. The CLI prints the parser's message (`error: Failed to parse signweave.yaml: …`) and exits with 1; the message names what the parser expected, not the line. A value that begins with `*`, such as the pattern `*Controller`, is an alias in YAML, so write it in quotes. There the message names the line (`line 2, column 5: the alias '*Controller' needs a value with the anchor …`). A key that is spelled wrongly is not a parse error: it is warning `SW5001`, with a suggestion.
 
-**An error `SW9001`, `SW9003`, `SW9004`, `SW9005` or `SW9006`, and nothing was written.**
+**An error `SW9001`, `SW9003`, `SW9004`, `SW9005`, `SW9006` or `SW9011`, and nothing was written.**
 The backend cannot be loaded or compiled well enough to trust a client of it. The message says why: not restored (run `dotnet restore` for the backend), compiler errors (the first ones with file and line; `dotnet build` of the backend lists them all), a referenced project that is missing, a project without source files, an SDK that MSBuild cannot find (check `global.json` against `dotnet --list-sdks`). No flag and no baseline accepts these errors. See [When a backend cannot be read](../diagnostics.md#when-a-backend-cannot-be-read).
 
 **A warning `SW9008` or `SW9009`.**

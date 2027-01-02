@@ -62,7 +62,9 @@ signweave --version
   | `0` | The run succeeded; under `--check`, the output is up to date. |
   | `1` | The run failed: a difference under `--check`, a rejected warning, a configuration error, a name collision, a `--project` or `--config` file that does not exist. |
   | `2` | The command line cannot be read; the usage is printed. |
-  | `3` | The backend cannot be read: it prints `error SW9xxx: …` lines (`SW9001`, `SW9003` to `SW9006`) and no file list, also under `--check`. |
+  | `3` | The backend cannot be read: it prints `error SW9xxx: …` lines (`SW9001`, `SW9003` to `SW9006`, `SW9011`) and no file list, also under `--check`. |
+  | `130` | The run was cancelled with Ctrl+C (or `SIGTERM`) before it wrote anything. The processes it started are ended too. A run that has not ended after 10 seconds, or that gets a second signal, is ended where it is. |
+- **A backend that does not load** (#453): MSBuild loads the project in a process of its own. When that process says nothing for 10 minutes, the run stops it and fails with [`SW9011`](../diagnostics.md). Every step it finishes, such as the design-time build of one project, starts the time again, so a large solution may take longer than that. The environment variable `SIGNWEAVE_LOAD_TIMEOUT` sets another number of seconds, and `0` waits without a limit. It counts for the CLI and for `SignWeave.Build`. A build cancelled with Ctrl+C ends the load as well.
 - **Output:** one line `wrote <path>` per generated file and `deleted <path>` per stale file on stdout. Warnings and errors go to stderr.
 - **Every file is written on every run.** The run has no cache; the same input gives byte-identical files.
 - **A target is called a consumer in some messages** and in [ADR 0022](../adr/0022-config-consumers-and-key-validation.md). It is the same thing: one generated client with its adapter, its filters and its output.

@@ -53,6 +53,28 @@ public sealed class GenerateClientTaskTests : IDisposable
     }
 
     [Fact]
+    public async Task A_Cancelled_Build_Ends_The_Load_And_Writes_Nothing()
+    {
+        // #453: MSBuild calls Cancel on another thread and then waits for Execute.
+        var engine = new FakeBuildEngine();
+        var task = new GenerateClientTask
+        {
+            BuildEngine = engine,
+            BackendProject = LocateSampleBackendCsproj(),
+            Target = "typescript",
+            OutputDir = _outputDir,
+        };
+
+        var run = Task.Run(task.Execute);
+        await Task.Delay(TimeSpan.FromMilliseconds(500));
+        task.Cancel();
+
+        Assert.False(await run.WaitAsync(TimeSpan.FromMinutes(1)));
+        Assert.Empty(engine.Errors);
+        Assert.False(Directory.Exists(_outputDir));
+    }
+
+    [Fact]
     public void Execute_Against_SampleBackend_Writes_TypeScript_Files()
     {
         var engine = new FakeBuildEngine();

@@ -66,6 +66,16 @@ It has an exit code of its own, so that a pipeline can tell "the backend is brok
 
 The MSBuild task is not affected: it logs each error as a build error with its code.
 
+## Addendum (2027-01-02): a load that does not answer is an error, and a run can be cancelled (#453)
+
+MSBuild loads the backend in a process of its own, and a target of the project that waits for something waits in that load too. The run then waited forever: Roslyn has no limit for an answer, and it ignores a cancellation once a request is sent (dotnet/roslyn#82814).
+
+- **The limit is for silence.** When the process finishes no step for 10 minutes, the run stops it and fails with the error `SW9011` and exit code 3. Every finished step starts the time again, so the limit does not depend on the size of the solution. A limit for the whole load would have to be guessed per solution, and a large one on a busy machine would fail without a reason.
+- **An environment variable sets it** (`SIGNWEAVE_LOAD_TIMEOUT`, in seconds, `0` for none), no option of the command line and no key of the config: how long a healthy load takes depends on the machine, and the CLI and the build read the same variable.
+- **The second design-time build** (`SW9001` or not) has the same limit. A build that does not end in time confirms nothing, so the failure it was to check stays one.
+- **Ctrl+C and `SIGTERM`** cancel a run of the CLI with exit code 130, and MSBuild cancels the build's task. Both end the processes the load started.
+- Roslyn hands out neither its process nor the id, so the run looks for it among its own child processes. Where two loads run in one process at the same time, it cannot tell whose is whose, so it stops them when the last of these loads has ended. A process whose target hangs does not end with the one that started it.
+
 ## Addendum (2026-12-09): an accepted warning is one short line (#359)
 
 Decision 4 printed every warning in full, and with a baseline the accepted ones too, on every run, `--check` included. A backend with six accepted warnings printed six paragraphs before `up to date`, without saying that they were accepted, and a new warning was lost among them.
