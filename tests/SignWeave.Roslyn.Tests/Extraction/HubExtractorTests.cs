@@ -124,6 +124,33 @@ public sealed class HubExtractorTests
         Assert.Null(fireAndForget.ReturnType);
     }
 
+    /// <summary>Code without nullable annotations says nothing about null and returns it like any other, as for a REST body (#246, #474).</summary>
+    [Theory]
+    [InlineData("disable", "Listed: True, Maybe: True, Number: False, Ref: True, Text: True")]
+    [InlineData("enable", "Listed: False, Maybe: True, Number: False, Ref: False, Text: False")]
+    public void A_Result_May_Be_Null_Where_Its_Type_Does_Not_Exclude_It(string annotations, string expected)
+    {
+        var contract = ExtractFirst($$"""
+            #nullable {{annotations}}
+            using System.Collections.Generic;
+            using Microsoft.AspNetCore.SignalR;
+            using System.Threading.Tasks;
+            namespace Test;
+            public interface IClient { Task Tick(); }
+            public sealed record Note(string Text);
+            public sealed class DeskHub : Hub<IClient>
+            {
+                public Task<Note> Ref() => Task.FromResult(new Note(""));
+                public string Text() => "";
+                public Task<int> Number() => Task.FromResult(0);
+                public Task<int?> Maybe() => Task.FromResult<int?>(0);
+                public Task<List<Note>> Listed() => Task.FromResult(new List<Note>());
+            }
+            """);
+
+        Assert.Equal(expected, string.Join(", ", contract.ServerMethods.Select(m => $"{m.Name}: {m.IsReturnNullable}")));
+    }
+
     // Hub lifecycle override filtering
 
     [Fact]

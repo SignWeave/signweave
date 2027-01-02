@@ -2095,6 +2095,7 @@
             $type: NamedTypeRef,
             Target: SampleBackend.Tracking.OrderTrackingSnapshot
           },
+          IsReturnNullable: false,
           IsStreaming: false,
           Filter: {
             PerTarget: {
@@ -2118,6 +2119,7 @@
               IsRequired: true
             }
           ],
+          IsReturnNullable: false,
           IsStreaming: false,
           Filter: {
             PerTarget: {
@@ -2141,6 +2143,7 @@
               IsRequired: true
             }
           ],
+          IsReturnNullable: false,
           IsStreaming: false,
           Filter: {
             PerTarget: {
@@ -2175,6 +2178,7 @@
               IsRequired: true
             }
           ],
+          IsReturnNullable: false,
           IsStreaming: false,
           Filter: {
             PerTarget: {
@@ -2216,6 +2220,7 @@
               IsRequired: true
             }
           ],
+          IsReturnNullable: false,
           IsStreaming: false,
           Filter: {
             PerTarget: {
@@ -2257,6 +2262,7 @@
               IsRequired: true
             }
           ],
+          IsReturnNullable: false,
           IsStreaming: false,
           Filter: {
             PerTarget: {

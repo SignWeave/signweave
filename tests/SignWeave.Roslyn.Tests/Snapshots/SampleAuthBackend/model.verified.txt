@@ -419,6 +419,7 @@
             ElementNullable: false,
             Shape: ReadOnlyList
           },
+          IsReturnNullable: false,
           IsStreaming: false,
           Authorization: {},
           Filter: {
@@ -445,6 +446,7 @@
               IsRequired: true
             }
           ],
+          IsReturnNullable: false,
           IsStreaming: false,
           Filter: {
             PerTarget: {

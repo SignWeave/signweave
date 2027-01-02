@@ -1571,7 +1571,7 @@ internal static class RestExtractor
             {
                 StatusCode = 200,
                 Type = TypeRefBuilder.BuildJson(unwrapped, registry),
-                IsBodyNullable = MayBeNull(unwrapped),
+                IsBodyNullable = NullabilityAnalyzer.MayBeNull(unwrapped),
                 ContentType = "application/json",
             }];
         }
@@ -1607,7 +1607,7 @@ internal static class RestExtractor
             {
                 StatusCode = 200,
                 Type = TypeRefBuilder.BuildJson(named.TypeArguments[0], registry),
-                IsBodyNullable = MayBeNull(named.TypeArguments[0]),
+                IsBodyNullable = NullabilityAnalyzer.MayBeNull(named.TypeArguments[0]),
                 ContentType = "application/json",
             }];
         }
@@ -1639,20 +1639,10 @@ internal static class RestExtractor
         {
             StatusCode = 200,
             Type = TypeRefBuilder.BuildJson(unwrapped, registry),
-            IsBodyNullable = MayBeNull(unwrapped),
+            IsBodyNullable = NullabilityAnalyzer.MayBeNull(unwrapped),
             ContentType = "application/json",
         }];
     }
-
-    /// <summary>
-    /// Whether a body of this type may be <c>null</c> (#246): a nullable value type, an annotated
-    /// reference type, and a reference type without annotations. Code that is not compiled
-    /// with nullable annotations says nothing about null, and returns it for "none" like any
-    /// other, so its references count as possibly null, as ADR 0033 has it for properties.
-    /// </summary>
-    private static bool MayBeNull(ITypeSymbol type)
-        => type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T
-            || (type.IsReferenceType && type.NullableAnnotation != NullableAnnotation.NotAnnotated);
 
     /// <summary>The framework's <c>HttpValidationProblemDetails</c> or <c>ValidationProblemDetails</c> itself, whose <c>errors</c> the flag of #343 makes optional.</summary>
     private static bool IsFrameworkValidationProblem(TypeRef body)
@@ -1681,7 +1671,7 @@ internal static class RestExtractor
         if (typeName == "ValidationProblem" && arm?.Type is { } validationProblem)
             registry.Problem(validationProblem);
         // The value of a typed result may be null where its type argument says so (#246).
-        return arm is { Type: not (null or BinaryRef) } && named.TypeArguments.Length == 1 && MayBeNull(named.TypeArguments[0])
+        return arm is { Type: not (null or BinaryRef) } && named.TypeArguments.Length == 1 && NullabilityAnalyzer.MayBeNull(named.TypeArguments[0])
             ? arm with { IsBodyNullable = true }
             : arm;
     }

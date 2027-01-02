@@ -427,6 +427,31 @@ internal static class HubBackends
         }
         """;
 
+    /// <summary>#474: hub methods whose result can be null, each called with whether it is.</summary>
+    public const string NullableResults = Prelude + """
+        public static class Startup
+        {
+            public static void Configure(IServiceCollection services) => services.AddSignalR();
+            public static void Map(WebApplication app) => app.MapHub<DeskHub>("/hubs/desk");
+        }
+
+        public sealed record Note(string Text);
+
+        [HubReceiver(typeof(INobody))]
+        public class DeskHub : Hub
+        {
+            public Task<Note?> Latest(bool none) => Task.FromResult(none ? null : new Note("n"));
+            public ValueTask<string?> Title(bool none) => ValueTask.FromResult(none ? null : "t");
+            public Task<int?> Count(bool none) => Task.FromResult<int?>(none ? null : 3);
+            public int? Direct(bool none) => none ? null : 4;
+            public Task<List<Note?>?> Notes(bool none) => Task.FromResult<List<Note?>?>(none ? null : [null, new Note("l")]);
+            public Task<Note> Always() => Task.FromResult(new Note("a"));
+            public Task<int> Number() => Task.FromResult(5);
+        }
+
+        public interface INobody { }
+        """;
+
     /// <summary>#69: a method that hides one of a base hub with <c>new</c>.</summary>
     public const string Hiding = Prelude + """
         public static class Startup

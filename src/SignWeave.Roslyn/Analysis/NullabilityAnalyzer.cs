@@ -23,6 +23,17 @@ internal static class NullabilityAnalyzer
     /// </summary>
     public static bool IsNullable(IParameterSymbol param) => IsNullable(param.Type);
 
+    /// <summary>
+    /// Whether a REST body (#246) or the result of a hub method (#474) of this type may be
+    /// <c>null</c>: a nullable value type, an annotated reference type, and a reference type
+    /// without annotations. Code that is not compiled with nullable annotations says nothing
+    /// about null, and returns it for "none" like any other, so its references count as possibly
+    /// null, as ADR 0033 has it for properties.
+    /// </summary>
+    public static bool MayBeNull(ITypeSymbol type)
+        => type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T
+            || (type.IsReferenceType && type.NullableAnnotation != NullableAnnotation.NotAnnotated);
+
     /// <summary>True if the wire value of this field may be null (ADR 0042). Same rules as for properties.</summary>
     public static bool IsNullable(IFieldSymbol field) => IsNullable(field.Type);
 
@@ -129,9 +140,8 @@ internal static class NullabilityAnalyzer
         return false;
     }
 
-    // ── helpers ──
-
-    private static bool IsNullable(ITypeSymbol type)
+    /// <summary>True if a value of this type may be null on the wire: a parameter's, a property's, or the result of a hub method (#474).</summary>
+    public static bool IsNullable(ITypeSymbol type)
     {
         // Reference type with NRT annotation.
         if (type.NullableAnnotation == NullableAnnotation.Annotated)

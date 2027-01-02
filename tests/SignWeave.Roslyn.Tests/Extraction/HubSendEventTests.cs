@@ -47,6 +47,21 @@ public sealed class HubSendEventTests
     }
 
     [Fact]
+    public void An_Argument_Of_A_Nullable_Value_Type_Can_Be_Null()
+    {
+        // typeof(int?) is a type of its own; typeof(string?) is no C#.
+        var result = Extract("""
+            [HubSendEvent("counted", typeof(int?))]
+            [HubSendEvent("moved", typeof(int), typeof(int?), typeof(string))]
+            public class ChatHub : Hub { }
+            """);
+
+        Assert.Equal(
+            ["Counted: True", "Moved: False True False"],
+            Assert.Single(result.Model.Hubs).ReceiverMethods.Select(m => m.Name + ": " + string.Join(" ", m.Parameters.Select(p => p.IsNullable))));
+    }
+
+    [Fact]
     public void Every_Call_Shape_Of_The_Attribute_Compiles_And_Null_Or_Void_Is_No_Payload()
     {
         var result = Extract("""

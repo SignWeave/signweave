@@ -357,8 +357,8 @@ internal static class HubExtractor
             {
                 Name = e.ArgumentTypes.Count == 1 ? "payload" : "payload" + (i + 1).ToString(System.Globalization.CultureInfo.InvariantCulture),
                 Type = TypeRefBuilder.BuildJson(type, registry),
-                // typeof() cannot say that an argument may be null.
-                IsNullable = false,
+                // typeof(int?) is a type of its own; typeof() has no way to mark a reference type.
+                IsNullable = NullabilityAnalyzer.IsNullable(type),
                 IsRequired = true,
             }).ToList();
 
@@ -523,11 +523,15 @@ internal static class HubExtractor
         }
 
         TypeRef? returnRef = null;
+        var returnNullable = false;
         if (!forceVoidReturn)
         {
             var unwrapped = UnwrapTaskLike(method.ReturnType);
             if (unwrapped is not null)
+            {
                 returnRef = TypeRefBuilder.BuildJson(unwrapped, registry);
+                returnNullable = NullabilityAnalyzer.MayBeNull(unwrapped);
+            }
         }
 
         // A [ClientRename] names the client's method (#56), [HubMethodName] the name SignalR calls
@@ -542,6 +546,7 @@ internal static class HubExtractor
             InvocationName = invocationName == clientName ? null : invocationName,
             Parameters = parameters,
             ReturnType = returnRef,
+            IsReturnNullable = returnNullable,
             XmlDoc = XmlDocReader.GetSummary(method),
             Obsolete = ObsoleteReader.Read(method),
             Filter = filter.ToMetadata(methodDecision),
