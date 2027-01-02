@@ -2650,7 +2650,8 @@
               $type: NamedTypeRef,
               Target: SampleBackend.Items.ItemDto
             },
-            ContentType: application/json
+            ContentType: application/json,
+            IsOptional: false
           },
           Responses: [
             {
@@ -2832,7 +2833,8 @@
               $type: NamedTypeRef,
               Target: SampleBackend.Orders.CancelOrderRequest
             },
-            ContentType: application/json
+            ContentType: application/json,
+            IsOptional: false
           },
           Responses: [
             {
@@ -3033,7 +3035,8 @@
               $type: NamedTypeRef,
               Target: SampleBackend.Orders.PlaceOrderRequest
             },
-            ContentType: application/json
+            ContentType: application/json,
+            IsOptional: false
           },
           Responses: [
             {

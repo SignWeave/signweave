@@ -54,6 +54,8 @@ A value the client sends in the query and also writes into a placeholder of the 
 7. `params`, if it is optional,
 8. `options`.
 
+A body that may be left out (ADR 0002, addendum of #337) is the third as well.
+
 What was a parameter and still is one keeps its place relative to the others. **The object is required if one of its members is,** by the rule for a parameter (ADR 0029: no C# default). Otherwise it may be left out, and `undefined` may be passed for it to reach `options`.
 
 ### 3. The type of the object

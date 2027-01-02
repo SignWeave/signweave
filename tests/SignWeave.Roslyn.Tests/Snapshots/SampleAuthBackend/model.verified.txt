@@ -528,7 +528,8 @@
               $type: NamedTypeRef,
               Target: SampleAuthBackend.Auth.LoginRequest
             },
-            ContentType: application/json
+            ContentType: application/json,
+            IsOptional: false
           },
           Responses: [
             {

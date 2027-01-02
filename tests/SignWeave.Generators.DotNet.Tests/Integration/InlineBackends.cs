@@ -2451,6 +2451,123 @@ internal static class InlineBackends
         """;
 
     /// <summary>
+    /// #337: bodies a request may leave out, and bodies it has to have, with and without
+    /// <c>[ApiController]</c> and nullable annotations. Every action answers with the body that
+    /// arrived, <c>none</c> for a null, and the content type of the request.
+    /// </summary>
+    public const string OptionalBodies = """
+        using System.ComponentModel.DataAnnotations;
+        using System.Text.Json;
+        using Microsoft.AspNetCore.Mvc;
+        using Microsoft.AspNetCore.Mvc.ModelBinding;
+
+        namespace Backend;
+
+        public sealed record LanternDraft(string Name, int Height);
+        public sealed record Filter(int? Shade = null);
+        public struct Spot { public int X { get; set; } }
+        public enum Glow { Dim, Bright }
+
+        public abstract class Answering : ControllerBase
+        {
+            protected string[] Say(object? body, string more = "")
+                => [$"{(body is null ? "none" : JsonSerializer.Serialize(body))} [{Request.ContentType ?? "no type"}]{more}{(ModelState.IsValid ? "" : " invalid")}"];
+        }
+
+        [ApiController, Route("lanterns")]
+        public sealed class LanternsController : Answering
+        {
+            [HttpPost("{id:int}/poke")] public string[] Poke(int id, [FromBody] LanternDraft? wish) => Say(wish, $" {id}");
+            [HttpPut("{id:int}")] public string[] Change(int id, LanternDraft? wish) => Say(wish, $" {id}");
+            [HttpPatch("{id:int}")] public string[] Mend(int id, LanternDraft? wish = null) => Say(wish, $" {id}");
+            [HttpDelete("{id:int}")] public string[] Drop(int id, [FromBody] LanternDraft? wish) => Say(wish, $" {id}");
+            [HttpGet("search")] public string[] Search(LanternDraft? wish) => Say(wish);
+
+            [HttpPost("number")] public string[] Number([FromBody] int? wish) => Say(wish);
+            [HttpPost("spot")] public string[] Spotted([FromBody] Spot? wish) => Say(wish);
+            [HttpPost("glow")] public string[] Glowing([FromBody] Glow? wish) => Say(wish);
+            [HttpPost("switch")] public string[] Switch([FromBody] bool? wish) => Say(wish);
+            [HttpPost("text")] public string[] Text([FromBody] string? wish) => Say(wish);
+            [HttpPost("list")] public string[] Numbers([FromBody] List<int>? wish) => Say(wish);
+            [HttpPost("any")] public string[] Any([FromBody] JsonElement? wish) => Say(wish);
+
+            // A C# default: the action gets it where there is no body.
+            [HttpPost("five")] public string[] Five([FromBody] int wish = 5) => Say(wish);
+            [HttpPost("forgiven")] public string[] Forgiven([FromBody] LanternDraft wish = null!) => Say(wish);
+
+            // The attributes.
+            [HttpPost("bound")] public string[] Bound([FromBody, BindRequired] LanternDraft? wish) => Say(wish);
+            [HttpPost("allowed-number")] public string[] AllowedNumber([FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] int wish) => Say(wish);
+            [HttpPost("allowed")] public string[] Allowed([FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] LanternDraft wish) => Say(wish);
+            [HttpPost("refused")] public string[] Refused([FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Disallow)] LanternDraft? wish) => Say(wish);
+            [HttpPost("needed")] public string[] Needed([FromBody, Required] LanternDraft? wish = null) => Say(wish);
+            [HttpPost("strict")] public string[] Strict([FromBody] LanternDraft wish) => Say(wish);
+            [HttpPost("strict-number")] public string[] StrictNumber([FromBody] int wish) => Say(wish);
+
+            // Next to parameters of every kind, required ones and optional ones.
+            [HttpPost("{id:int}/order/{part?}")]
+            public string[] Order(
+                int id, [FromBody] LanternDraft? wish, [FromQuery] Filter filter, int count, [FromHeader(Name = "X-Key")] string key,
+                string? part = null, int page = 1, [FromHeader(Name = "X-Trace")] string? trace = null)
+                => Say(wish, $" {id} {filter.Shade} {count} {key} {part} {page} {trace}");
+            [HttpPost("{id:int}/later/{part?}")]
+            public string[] Later(int id, [FromBody] LanternDraft? wish, string? part = null, int page = 1, [FromHeader(Name = "X-Trace")] string? trace = null)
+                => Say(wish, $" {id} {part} {page} {trace}");
+
+            // Queries of TanStack Query, the body before a required value and alone.
+            [HttpPost("find"), SignWeave.ClientQuery] public string[] Find([FromBody] LanternDraft? wish) => Say(wish);
+            [HttpPost("seek"), SignWeave.ClientQuery] public string[] Seek([FromBody] LanternDraft? wish, int count) => Say(wish, $" {count}");
+
+            // One route, told apart by the content type: without one, the request reaches neither.
+            [HttpPost("told-apart"), Consumes("application/json")] public string[] AsJson([FromBody] LanternDraft? wish) => Say(wish);
+            [HttpPost("told-apart"), Consumes("text/plain")] public string[] AsText() => ["text"];
+            [HttpPost("fallback"), Consumes("application/json")] public string[] Save([FromBody] LanternDraft? wish) => Say(wish);
+            [HttpPost("fallback")] public string[] Reset() => ["reset"];
+            [HttpPost("json-only"), Consumes("application/json")] public string[] JsonOnly([FromBody] LanternDraft? wish) => Say(wish);
+        }
+
+        [Route("plain")]
+        public sealed class PlainController : Answering
+        {
+            [HttpPost("poke")] public string[] Poke([FromBody] LanternDraft? wish) => Say(wish);
+            [HttpPost("strict")] public string[] Strict([FromBody] LanternDraft wish) => Say(wish);
+            [HttpPost("needed")] public string[] Needed([FromBody, Required] LanternDraft? wish) => Say(wish);
+        }
+
+        public abstract class Base<T> : Answering
+        {
+            [HttpPost("maybe")] public string[] Maybe([FromBody] T? wish) => Say(wish);
+            [HttpPost("exact")] public string[] Exact([FromBody] T wish) => Say(wish);
+        }
+        [ApiController, Route("of-int")] public sealed class OfIntController : Base<int> { }
+        [ApiController, Route("of-draft")] public sealed class OfDraftController : Base<LanternDraft> { }
+        [ApiController, Route("of-maybe-draft")] public sealed class OfMaybeDraftController : Base<LanternDraft?> { }
+
+        public abstract class Top : Answering
+        {
+            [HttpPost("refused")] public virtual string[] Refused([FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Disallow)] LanternDraft? wish) => Say(wish);
+            [HttpPost("allowed-number")] public virtual string[] AllowedNumber([FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] int wish) => Say(wish);
+            [HttpPost("needed")] public virtual string[] Needed([FromBody, Required] LanternDraft? wish) => Say(wish);
+        }
+        [ApiController, Route("overriding")] public sealed class OverridingController : Top
+        {
+            public override string[] Refused(LanternDraft? wish) => Say(wish);
+            public override string[] AllowedNumber(int wish) => Say(wish);
+            public override string[] Needed(LanternDraft? wish) => Say(wish);
+        }
+
+        #nullable disable
+        [ApiController, Route("old")]
+        public sealed class OldController : Answering
+        {
+            [HttpPost("poke")] public string[] Poke([FromBody] LanternDraft wish) => Say(wish);
+            [HttpPost("defaulted")] public string[] Defaulted([FromBody] LanternDraft wish = null) => Say(wish);
+            [HttpPost("allowed")] public string[] Allowed([FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] LanternDraft wish) => Say(wish);
+            [HttpPost("number")] public string[] Number([FromBody] int? wish) => Say(wish);
+        }
+        """;
+
+    /// <summary>
     /// Query and form objects whose class overrides a member of its base, or hides it with
     /// <c>new</c>: model binding sees the one of the class, with the attributes an override
     /// inherits, and never what it hides. Every action answers with what it bound.

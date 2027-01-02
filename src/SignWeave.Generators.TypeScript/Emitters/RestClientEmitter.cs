@@ -522,19 +522,27 @@ internal static class RestClientEmitter
         // The header parameters (#240), behind the content type of a JSON body. Each is checked
         // when the request is built: what no header carries is refused before the adapter is called.
         var headerParams = op.Parameters.Where(p => p.Location == RestParameterLocation.Header).ToList();
-        if (op.Body is not null || headerParams.Count > 0)
+        // An optional body that is left out or null is no body, and then there is no content type (#337).
+        string WhereGiven(string members) => $"...({names.Body} != null ? {{ {members} }} : {{}})";
+        var contentType = op.Body is null ? null : "\"Content-Type\": \"" + op.Body.ContentType + "\"";
+        var bodyMember = $"body: JSON.stringify({names.Body})";
+        if (headerParams.Count > 0 || op.Body is { IsOptional: false })
         {
             var entries = headerParams
                 .Select(h => $"...requestHeader({Quoted(h.Name)}, {Quoted(h.BinderName ?? h.Name)}, {QueryValueExpression(h, names, lookups)})")
                 .ToList();
-            if (op.Body is not null)
-                entries.Insert(0, "\"Content-Type\": \"" + op.Body.ContentType + "\"");
+            if (contentType is not null)
+                entries.Insert(0, op.Body!.IsOptional ? WhereGiven(contentType) : contentType);
             sb.Append("                headers: { ").Append(string.Join(", ", entries)).AppendLine(" },");
         }
 
-        if (op.Body is not null)
+        if (op.Body is { IsOptional: true })
         {
-            sb.Append("                body: JSON.stringify(").Append(names.Body).AppendLine("),");
+            sb.Append("                ").Append(WhereGiven(headerParams.Count > 0 ? bodyMember : $"headers: {{ {contentType} }}, {bodyMember}")).AppendLine(",");
+        }
+        else if (op.Body is not null)
+        {
+            sb.Append("                ").Append(bodyMember).AppendLine(",");
         }
         else if (op.Form is not null)
         {
@@ -1033,7 +1041,12 @@ internal static class RestClientEmitter
 
     /// <summary>The parameters as a signature declares them.</summary>
     internal static string ParameterList(IEnumerable<MethodParameter> parameters)
-        => string.Join(", ", parameters.Select(p => p.Name + (p.IsOptional ? "?: " : ": ") + p.Type));
+        => string.Join(", ", parameters.Select(p => p switch
+        {
+            { IsOptional: true, IsBeforeRequired: true } => $"{p.Name}: {p.Type} | undefined",
+            { IsOptional: true } => $"{p.Name}?: {p.Type}",
+            _ => $"{p.Name}: {p.Type}",
+        }));
 
     /// <summary>One parameter of a client method, without the per-call options: its name in the method, its type (with <c>| null</c> where it may be null), and whether it may be left out.</summary>
     internal sealed record MethodParameter(string Name, string Type, bool IsOptional)
@@ -1043,6 +1056,12 @@ internal static class RestClientEmitter
 
         /// <summary>The values of the params object (ADR 0044), in the order of the action; empty for every other parameter.</summary>
         public IReadOnlyList<RestParameter> Values { get; init; } = [];
+
+        /// <summary>
+        /// For an optional parameter: a required one follows it, so TypeScript allows no <c>?</c>
+        /// on it (TS1016). A call passes <c>undefined</c> for it then (#337).
+        /// </summary>
+        public bool IsBeforeRequired { get; init; }
     }
 
     /// <summary>
@@ -1055,10 +1074,12 @@ internal static class RestClientEmitter
         // Required parameters MUST precede optional ones, otherwise TypeScript rejects the
         // signature (TS1016: "A required parameter cannot follow an optional parameter").
         // Order (ADR 0044): required route values, required query objects, the body or the form,
-        // which is always required, the params object if one of its members is required, then
-        // optional route values (an optional route segment, #153), optional query objects, and the
-        // params object if none is. The method maps the values by name, so the order affects
-        // neither the path nor the query nor the body.
+        // the params object if one of its members is required, then optional route values (an
+        // optional route segment, #153), optional query objects, and the params object if none
+        // is. The method maps the values by name, so the order affects neither the path nor the
+        // query nor the body. An optional body (#337) keeps the place it has where it is
+        // required: behind a required params object it would change places with it, and a call
+        // written before could compile and mean something else.
         var parts = new List<MethodParameter>();
         // The interface and the factory method both get their names from here, so they agree (#162).
         var names = new RestMethodNames(op);
@@ -1074,7 +1095,7 @@ internal static class RestClientEmitter
         AddOwn(RestParameterLocation.Path, required: true);
         AddOwn(RestParameterLocation.Query, required: true);
         if (op.Body is not null)
-            parts.Add(new(names.Body, TypeRenderer.Render(op.Body.Type, typeNames, direction: TypeDirections.Sent), false));
+            parts.Add(new(names.Body, TypeRenderer.Render(op.Body.Type, typeNames, direction: TypeDirections.Sent) + (op.Body.IsOptional ? " | null" : ""), op.Body.IsOptional) { IsBeforeRequired = paramsRequired });
         else if (op.Form is not null)
             parts.Add(new(names.Form, FormType(op.Form, typeNames), false));
         if (paramsRequired)

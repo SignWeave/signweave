@@ -632,6 +632,17 @@ internal static class RestClientEmitter
             + $"        {(handsOut ? "" : "using ")}var {response} = await {http}.SendAsync({request}{completion}, {ct}).ConfigureAwait(false);";
         switch (op.Method)
         {
+            // A body that is left out or null is no content, and then there is no content type (#337).
+            case var _ when op.Body is { IsOptional: true }:
+                sb.AppendLine($"        global::System.Net.Http.ByteArrayContent? {content} = null;");
+                sb.AppendLine($"        if ({names.Body} is not null)");
+                sb.AppendLine("        {");
+                sb.AppendLine($"            {content} = new global::System.Net.Http.ByteArrayContent(global::System.Text.Json.JsonSerializer.SerializeToUtf8Bytes({names.Body}, {json}));");
+                sb.AppendLine($"            {content}.Headers.ContentType = new global::System.Net.Http.Headers.MediaTypeHeaderValue(\"application/json\");");
+                sb.AppendLine("        }");
+                sb.AppendLine($"        var {request} = new global::System.Net.Http.HttpRequestMessage({BuildHttpMethodExpression(op.Method)}, {url}) {{ Content = {content} }};");
+                sb.AppendLine(send);
+                break;
             // A JSON body on a method that usually has none (#172): the action reads it all the
             // same, so it is sent. HttpClient's GetAsync and DeleteAsync take no content.
             case RestMethod.Get or RestMethod.Delete or RestMethod.Head or RestMethod.Options when op.Body is not null:
@@ -2183,14 +2194,14 @@ internal static class RestClientEmitter
     {
         // Required parameters MUST precede optional ones, otherwise C# rejects the
         // signature (CS1737: optional parameters must appear after all required parameters).
-        // Optional params are emitted with `= null` defaults, and the body is always
-        // required, so it — like required path/query params — has to come before any
-        // optional param. Emission order: required path → required query → body → required
+        // Optional params are emitted with `= null` defaults, and the body comes before any of
+        // them. Emission order: required path → required query → body → required
         // header (#240) → optional path (an optional route segment, #153) → optional query →
         // optional header → ct = default LAST. The
         // method body references params by name, so this reordering does not affect path
         // substitution, the query list, or body serialization. Mirrors the TypeScript emitter's
-        // ordering (TS1016).
+        // ordering (TS1016). An optional body (#337) keeps its place, so that no positional call
+        // changes its meaning: before a required header it is nullable and has no default.
         var parts = new List<string>();
         // The names of the parameters the method adds itself; they step aside for the action's (#159).
         var names = new RestMethodNames(op, ClassName(resource));
@@ -2203,9 +2214,10 @@ internal static class RestClientEmitter
         foreach (var p in op.Parameters.Where(x => x.Location == RestParameterLocation.Query && x.IsRequired))
             parts.Add(BuildParameterDecl(p, typeNames));
 
-        // Body or form, if any — always required.
+        // Body or form, if any. A form is always required.
+        var requiredHeaders = op.Parameters.Where(x => x.Location == RestParameterLocation.Header && x.IsRequired).ToList();
         if (op.Body is not null)
-            parts.Add(CSharpTypeRenderer.Render(op.Body.Type, typeNames) + " " + names.Body);
+            parts.Add(CSharpTypeRenderer.Render(op.Body.Type, typeNames) + (op.Body.IsOptional ? "? " : " ") + names.Body + (op.Body.IsOptional && requiredHeaders.Count == 0 ? " = null" : ""));
         else if (op.Form is { IsRaw: true })
             parts.Add("global::System.Net.Http.MultipartFormDataContent " + names.Form);
         else if (op.Form is not null)
@@ -2213,7 +2225,7 @@ internal static class RestClientEmitter
 
         // Required header params (#240) come last among the required ones, behind the body:
         // the parameters a method had before it sent headers keep their places.
-        foreach (var p in op.Parameters.Where(x => x.Location == RestParameterLocation.Header && x.IsRequired))
+        foreach (var p in requiredHeaders)
             parts.Add(BuildParameterDecl(p, typeNames));
 
         // Optional path params, then optional query params (preserve declaration order), then

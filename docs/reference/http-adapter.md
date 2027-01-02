@@ -58,7 +58,7 @@ The adapter it returns has `sessionChanged()`. Call it where a user signs in and
 | `operation` | The operation the request belongs to, an [`HttpOperation`](#the-context-of-a-401): `controller`, `action`, `anonymous`. |
 | `method` | Upper-case, as the generated clients write it: `"GET"`, `"HEAD"`, `"OPTIONS"`, `"POST"`, `"PUT"`, `"PATCH"`, `"DELETE"`. |
 | `path`, `query` | The path behind `baseUrl` and the query, as the client builds them. |
-| `headers` | The headers the client sets itself (`Content-Type` of a JSON body, the header of a `[FromHeader]` parameter). `undefined` for an operation that has neither, and an empty object where no header parameter has a value and there is no JSON body. |
+| `headers` | The headers the client sets itself (`Content-Type` of a JSON body, the header of a `[FromHeader]` parameter). `undefined` for an operation that has neither and for a request whose optional body is left out, and an empty object where the operation has header parameters, none has a value and there is no JSON body. |
 | `body`, `signal` | The JSON string or the `FormData` of a form upload, and the request's `AbortSignal`. |
 
 It is a copy, with headers and a query of its own, the query's collections included: changing them changes nothing that is sent. The body is not copied: it is the one that is sent, a `FormData` too, and is there to be read; a value appended to it would be sent, and appended again for a repetition. The function is called again with the request for the repetition after `onUnauthorized` resolved to `true`. A download and a form upload go through the same call. A hub connection does not use the adapter, nor `headers` ([The hubs under the rule](../guides/authentication.md#the-hubs-under-the-rule)).

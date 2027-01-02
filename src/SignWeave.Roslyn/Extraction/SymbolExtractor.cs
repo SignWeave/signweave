@@ -248,11 +248,13 @@ public static class SymbolExtractor
         var classifier = OperationClassifier.Classify(
             discovery.Controllers, ownedAssemblies ?? (IEnumerable<IAssemblySymbol>)[compilation.Assembly], options.Config?.Operations, warnings, semanticModels);
         var reachedGlobals = new HashSet<Analysis.GlobalResponse>();
+        // Read only for a backend that has an optional body.
+        var sharedRoutes = new Lazy<SharedRoutes>(() => SharedRoutes.Of(discovery.Controllers, suppressAsyncSuffix));
         var restBySource = discovery.Controllers
             .Select(c => (SourceName: c.ToDisplayString(), Resource: RestExtractor.Extract(
                 c, registry, filter, lowercaseUrls, warnings, httpJsonOperations, appResponses,
                 suppressAsyncSuffix: suppressAsyncSuffix,
-                services: services, classifier: classifier, models: semanticModels, reachedGlobals: reachedGlobals)))
+                services: services, classifier: classifier, models: semanticModels, reachedGlobals: reachedGlobals, sharedRoutes: sharedRoutes)))
             .Where(r => r.Resource is not null)
             .Select(r => (r.SourceName, Resource: r.Resource!))
             // A controller left without operations for this target emits no client at all (#118).
