@@ -38,6 +38,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **A project named `Hubs`, `Options` or `Rest`** (#480), which are namespaces of the client itself. Regenerate: the `using` lines of every .NET client begin with `global::` now.
 - `dotnet`: an `IShopController` next to a `ShopController` has the client `IShopApiClient`, reached as `client.Rest.IShopApi` (#318). It was named like the interface of `ShopClient`, and the client did not compile (CS0101). The same holds for two hubs `ChatHub` and `IChatHub`.
 - A form whose class overrides or hides a member of its base has the member once (#485). It was there twice: the .NET client did not compile (CS0100, CS0102), and TypeScript reported a duplicate identifier.
+- A fallback policy, a default policy and a global `AuthorizeFilter` that a referenced project sets up are read where the startup code calls it (#486, [ADR 0032](docs/adr/0032-app-wide-responses.md)). `builder.Services.AddAppAuth()` of a shared project with `SetFallbackPolicy(…)` gave no 401 arm, the operations counted as anonymous, and nothing warned. A method group is read like a lambda, `AddAuthorization(Apply)`.
+  - Regenerate: the operations of such a backend get a 401 arm (and a 403 arm for a policy), and the TypeScript adapter calls `onUnauthorized` for them.
 - `dotnet`: a client compiles where a query object is bound in one action and a class derived from it demands one of its members in another (`[BindRequired] class Strict : Lax`, #485). It gave CS1061.
 - A member of a query object with `[FromQuery]` on the override and `[FromHeader]` on the member it overrides is sent in the query, as the server reads it (#485).
 

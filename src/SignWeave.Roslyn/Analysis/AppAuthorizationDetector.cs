@@ -192,6 +192,7 @@ internal static class AppAuthorizationDetector
     {
         var findings = new Findings(compilation, [], [], []);
         var seen = new HashSet<SyntaxNode>();
+        var calls = new HashSet<InvocationExpressionSyntax>();
         // One model for each file: each reads the code again, which takes long for a large program.
         var source = new BackendSource(compilation);
         var running = ServiceRegistrationDetector.ReachableCode(compilation).ToList();
@@ -200,12 +201,17 @@ internal static class AppAuthorizationDetector
         // A route group that cannot be followed counts only where its code runs at startup (#266).
         var conventions = new ControllerConventions(compilation, source, running);
 
-        foreach (var tree in compilation.SyntaxTrees)
+        // The backend's own code, and of the projects it references what runs at startup (#486): a
+        // setup method there that nobody calls says nothing about this backend.
+        var code = compilation.SyntaxTrees
+            .Select(tree => (Node: tree.GetRoot(), Model: source.ModelOf(tree.GetRoot()) ?? compilation.GetSemanticModel(tree)))
+            .Concat(running.Where(r => !compilation.ContainsSyntaxTree(r.Body.SyntaxTree)));
+        foreach (var (node, semanticModel) in code)
         {
-            var semanticModel = source.ModelOf(tree.GetRoot()) ?? compilation.GetSemanticModel(tree);
-            foreach (var invocation in tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>())
+            foreach (var invocation in node.DescendantNodes().OfType<InvocationExpressionSyntax>())
             {
-                if (invocation.Expression is not MemberAccessExpressionSyntax member)
+                // The body of a local function is also part of the method it is in.
+                if (invocation.Expression is not MemberAccessExpressionSyntax member || !calls.Add(invocation))
                     continue;
 
                 var arguments = invocation.ArgumentList.Arguments;
@@ -220,7 +226,7 @@ internal static class AppAuthorizationDetector
                     default:
                         if (AppResponsesDetector.ConfiguresMvcOptions(member, invocation, semanticModel))
                         {
-                            foreach (var body in arguments.SelectMany(a => ConfigurationLambda.Bodies(a.Expression, semanticModel)))
+                            foreach (var body in arguments.SelectMany(a => ConfigurationLambda.BodiesOf(a.Expression, semanticModel)))
                             {
                                 if (seen.Add(body))
                                     ReadAuthorizeFilters(body, compilation, findings);
@@ -231,7 +237,7 @@ internal static class AppAuthorizationDetector
                             break;
                         // The options lambda, followed as far as the JSON options detection follows one.
                         foreach (var assignment in arguments
-                            .SelectMany(a => ConfigurationLambda.Bodies(a.Expression, semanticModel))
+                            .SelectMany(a => ConfigurationLambda.BodiesOf(a.Expression, semanticModel))
                             .SelectMany(body => body.DescendantNodesAndSelf().OfType<AssignmentExpressionSyntax>()))
                         {
                             if (assignment.Left is not MemberAccessExpressionSyntax { Name.Identifier.ValueText: var property } || !seen.Add(assignment))

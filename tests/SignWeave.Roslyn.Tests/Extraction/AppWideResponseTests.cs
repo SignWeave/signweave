@@ -857,6 +857,92 @@ public sealed class AppWideResponseTests
         Assert.Empty(Unreadable(result));
     }
 
+    [Theory]
+    // #486: the whole registration is in a referenced project, and the startup code calls it.
+    [InlineData("services.AddAuthorizationBuilder().SetFallbackPolicy(Authenticated.Build());")]
+    [InlineData("services.AddAuthorization(o => o.FallbackPolicy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());")]
+    [InlineData("services.Configure<AuthorizationOptions>(o => o.FallbackPolicy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());")]
+    [InlineData("services.AddAuthorization(Apply);")]
+    [InlineData("services.AddAuthorization(o => o.FallbackPolicy = o.DefaultPolicy);")]
+    [InlineData("Inner(services);")]
+    [InlineData("void Local() => Inner(services); Local();")]
+    public void A_Fallback_Policy_Registered_By_A_Referenced_Project_Is_Read(string registration)
+    {
+        var library = $$"""
+            using Microsoft.AspNetCore.Authorization;
+            using Microsoft.Extensions.DependencyInjection;
+
+            namespace Platform;
+
+            public static class AuthSetup
+            {
+                public static IServiceCollection AddAppAuth(this IServiceCollection services)
+                {
+                    {{(registration.Contains("Authenticated.Build", StringComparison.Ordinal)
+                        ? registration.Replace("Authenticated.Build()", "new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build()", StringComparison.Ordinal)
+                        : registration)}}
+                    return services;
+                }
+
+                private static void Apply(AuthorizationOptions options)
+                    => options.FallbackPolicy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build();
+
+                private static void Inner(IServiceCollection services) => services.AddAuthorization(o => Apply(o));
+            }
+            """;
+
+        var result = Extract("Platform.AuthSetup.AddAppAuth(services);", library: library);
+        Assert.Equal(["200:Order", "401"], Arms(result, "Plain"));
+        Assert.Equal(["200:Order"], Arms(result, "Open"));
+        Assert.Empty(Unreadable(result));
+
+        // A setup method that nobody calls says nothing about this backend.
+        var uncalled = Extract("", library: library);
+        Assert.Equal(["200:Order"], Arms(uncalled, "Plain"));
+        Assert.Empty(Unreadable(uncalled));
+    }
+
+    [Fact]
+    public void The_Default_Policy_And_A_Global_Filter_Of_A_Referenced_Project_Are_Read()
+    {
+        const string Library = """
+            using Microsoft.AspNetCore.Authorization;
+            using Microsoft.AspNetCore.Mvc.Authorization;
+            using Microsoft.Extensions.DependencyInjection;
+
+            namespace Platform;
+
+            public static class AuthSetup
+            {
+                public static void AddStaff(IServiceCollection services)
+                    => services.AddAuthorizationBuilder().SetDefaultPolicy(new AuthorizationPolicyBuilder().RequireRole("staff").Build());
+
+                public static void AddFilter(IServiceCollection services) => services.AddControllers(o => o.Filters.Add(new AuthorizeFilter()));
+
+                public static void AddBuilt(IServiceCollection services, AuthorizationPolicy policy)
+                    => services.AddAuthorizationBuilder().SetFallbackPolicy(policy);
+            }
+            """;
+
+        // The default policy is what RequireAuthorization() requires: a role, so 403 as well.
+        Assert.Equal(
+            ["200:Order", "401", "403"],
+            Arms(Extract("Platform.AuthSetup.AddStaff(services); app.MapControllers().RequireAuthorization();", library: Library), "Plain"));
+        Assert.Equal(
+            ["200:Order", "401"],
+            Arms(Extract("app.MapControllers().RequireAuthorization();", library: Library), "Plain"));
+
+        var filter = Extract("Platform.AuthSetup.AddFilter(services);", library: Library);
+        Assert.Equal(["200:Order", "401"], Arms(filter, "Plain"));
+        Assert.Empty(Unreadable(filter));
+        Assert.Equal(["200:Order"], Arms(Extract("", library: Library), "Plain"));
+
+        // A policy that is built elsewhere is reported as one of the backend's own project is.
+        var built = Extract("Platform.AuthSetup.AddBuilt(services, null!);", library: Library);
+        Assert.Equal(["200:Order", "401", "403"], Arms(built, "Plain"));
+        Assert.Equal(["responses.fallbackAuthorization"], Unreadable(built));
+    }
+
     // ── The operation's authorization (#266) ──
 
     [Fact]
