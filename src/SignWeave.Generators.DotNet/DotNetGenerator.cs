@@ -21,6 +21,8 @@ public static class DotNetGenerator
         model = DroppedMembers.WithDroppedMembersNullable(model);
         // The T? of a "where T : struct" keeps its null, whatever stands for T (#477).
         model = ValueTypeParameters.Apply(model);
+        // Two clients of one kind never share a name (#318).
+        model = ClientNames.Distinct(model);
         EmittedFile[] files =
         [
             CsprojEmitter.Emit(model, options),

@@ -4,6 +4,8 @@
 
 The `dotnet` adapter generates a class library. `<Name>Client` is its way in (ADR 0012); `<Name>` is the backend project's name without its dots and the other characters a C# identifier cannot have, or the `clientName` target option. A project `My.Shop` gives `MyShopClient` and `AddMyShopClient`, in the namespace `My.Shop.Client`, which keeps the dot. Where `<Name>Client` or `I<Name>Client` is already the name of a controller's or a hub's client, or of its interface, `Api` is added to `<Name>` until it is not. For example, a `ShopController` in a project `Shop` has the client `ShopClient`, so the façade becomes `ShopApiClient`, with `ShopApiClientOptions` and `AddShopApiClient`. The same happens for an `IShopController` (client `IShopClient`), for a project `IShop` with a `ShopController`, and for a hub `ChatHub` in a project `ChatHub`. The controller's client keeps its name `ShopClient`. Names are compared with their case, as C# compares them. The TypeScript entry point has a similar rule (`createShopApiClient`), but it ignores case, so the two roots can differ.
 
+Two controllers can clash as well: the client of an `IShopController` would be `IShopClient`, the interface of `ShopController`'s client. So `Api` is added to the name with the `I`: `IShopApiClient`, reached as `client.Rest.IShopApi`, with results such as `IShopApiListResult` (#318). The same holds for two hubs `ChatHub` and `IChatHub`. To choose the name yourself, put `[ClientRename]` on the controller or the hub.
+
 A controller and a hub can also have clients of the same name: a `ChatHubController` and a hub `ChatHub` both give `ChatHubClient`, one in `Rest` and one in `Hubs` (and an `IChatHubController` gives `IChatHubClient`, the name of the hub client's interface). The façade's file writes these two with their namespace, so it compiles. Your own code that imports both `Rest` and `Hubs` must do the same, or use an alias, where it names `ChatHubClient`. The same is true for a type of the contracts named like the façade (a DTO `ShopApiClient`), when your code imports the root namespace and `Contracts` together.
 
 In the examples the backend project is called `Notebook`.
@@ -54,7 +56,7 @@ public static async Task<string> ShowStatusAsync(INotebookClient client)
 
 ## Namespaces
 
-`<Root>` is the root namespace: `<Backend>.Client`, or the `rootNamespace` target option. A file that uses the client needs a `using` for each namespace it takes a type from.
+`<Root>` is the root namespace: `<Backend>.Client`, or the `rootNamespace` target option. Where the project's name is no C# namespace, `<Backend>` has a `_` for what does not fit: `my_shop.Client` for a project `my-shop`. A file that uses the client needs a `using` for each namespace it takes a type from.
 
 | Namespace | What is in it |
 |---|---|
