@@ -409,3 +409,13 @@ The first version of this change went the other way, from `MapControllers()` bac
 `ControllerGroupTests` asks a hosted backend for the main shapes: the client has the 401 arm exactly where the server answers 401. `AppWideResponseTests` has the others.
 
 **Not breaking by the letter,** but a client of such a backend changes: its operations get the 401 arm (and a 403 arm for a policy) and are no longer anonymous, so the TypeScript adapter calls `onUnauthorized` for them. A backend whose unused code secured the controllers loses the arm.
+
+## Addendum (2027-01-02): authorization that a referenced project sets up (#486)
+
+A fallback policy, a default policy and a global `AuthorizeFilter` were read in the backend's own project only. A shared `AddAppAuth(this IServiceCollection services)` with `SetFallbackPolicy(…)` gave no arm, its operations counted as anonymous, and nothing said so, while the same call in `Program.cs` was read.
+
+**Decision:** they are read in the referenced projects as well, in the code the startup code reaches (`ServiceRegistrationDetector.ReachableCode`, the code whose service registrations count). A setup method there that nobody calls says nothing: a shared project has such methods for several services. In the backend's own project every call counts, as before, whether its code is seen to run or not. A call through an interface is not followed into a referenced project (#491).
+
+A method group is followed like a lambda (`AddAuthorization(Apply)`), here and in the backend's own project, where it was not read either.
+
+**Still read in the backend's own project only:** the response types among the global filters, `AddProblemDetails()`, status code pages, the JSON options and `ApiBehaviorOptions`. Their keys say what a referenced project sets.
