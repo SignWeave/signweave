@@ -3,10 +3,10 @@
 
 namespace SampleBackend.Client;
 
-using Microsoft.AspNetCore.SignalR.Client;
-using SampleBackend.Client.Hubs;
-using SampleBackend.Client.Options;
-using SampleBackend.Client.Rest;
+using global::Microsoft.AspNetCore.SignalR.Client;
+using global::SampleBackend.Client.Hubs;
+using global::SampleBackend.Client.Options;
+using global::SampleBackend.Client.Rest;
 
 public interface ISampleBackendClient : global::System.IAsyncDisposable
 {
@@ -124,7 +124,7 @@ internal sealed class ClientLifetime
         // Not waited for: blocking here could be a deadlock, and nobody has used it yet, so
         // there is no connection to stop.
         if (created is global::System.IAsyncDisposable asynchronous)
-            _ = asynchronous.DisposeAsync().AsTask();
+            asynchronous.DisposeAsync().AsTask();
         else
             (created as global::System.IDisposable)?.Dispose();
         throw new global::System.ObjectDisposedException(_owner);

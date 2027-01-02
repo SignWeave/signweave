@@ -38,7 +38,7 @@ public sealed class RestClientEmitterTests
     {
         var file = RestClientEmitter.Emit(BuildModel(), DefaultOptions);
         Assert.Contains("namespace Test.Generated.Rest;", file.Contents);
-        Assert.Contains("using Test.Generated.Contracts;", file.Contents);
+        Assert.Contains("using global::Test.Generated.Contracts;", file.Contents);
     }
 
     [Fact]

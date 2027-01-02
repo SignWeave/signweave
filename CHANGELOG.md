@@ -31,6 +31,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - `dotnet`: a client of a query or form object with a member `T?` that stands for a value type compiles (#477). `[FromQuery] Range<DateOnly>` gave CS0037 and CS1061, because the method took the `DateOnly` for a `DateOnly?`. A type argument that the backend reads from one text by its own code (`IParsable<T>`) still does not compile there.
+- `dotnet`: a client compiles for a project of any name ([ADR 0012](docs/adr/0012-dotnet-unified-client-facade.md)).
+  - **A project named `Hubs`, `Options` or `Rest`** (#480), which are namespaces of the client itself. Regenerate: the `using` lines of every .NET client begin with `global::` now.
 - A form whose class overrides or hides a member of its base has the member once (#485). It was there twice: the .NET client did not compile (CS0100, CS0102), and TypeScript reported a duplicate identifier.
 - `dotnet`: a client compiles where a query object is bound in one action and a class derived from it demands one of its members in another (`[BindRequired] class Strict : Lax`, #485). It gave CS1061.
 - A member of a query object with `[FromQuery]` on the override and `[FromHeader]` on the member it overrides is sent in the query, as the server reads it (#485).

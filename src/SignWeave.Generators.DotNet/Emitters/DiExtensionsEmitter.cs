@@ -19,9 +19,9 @@ internal static class DiExtensionsEmitter
 
         sb.Append("namespace ").Append(options.RootNamespace).AppendLine(".Extensions;");
         sb.AppendLine();
-        sb.AppendLine("using Microsoft.Extensions.DependencyInjection;");
-        sb.Append("using ").Append(options.RootNamespace).AppendLine(";");
-        sb.Append("using ").Append(options.RootNamespace).AppendLine(".Options;");
+        sb.AppendLine("using global::Microsoft.Extensions.DependencyInjection;");
+        sb.Append("using global::").Append(options.RootNamespace).AppendLine(";");
+        sb.Append("using global::").Append(options.RootNamespace).AppendLine(".Options;");
         sb.AppendLine();
 
         sb.Append("public static class ").Append(projectName).AppendLine("ClientServiceCollectionExtensions");

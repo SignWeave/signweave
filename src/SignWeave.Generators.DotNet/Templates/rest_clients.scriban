@@ -5,6 +5,6 @@
 {{ end -}}
 namespace {{ root_namespace }}.Rest;
 
-using {{ root_namespace }}.Contracts;
+using global::{{ root_namespace }}.Contracts;
 
 {{ body }}

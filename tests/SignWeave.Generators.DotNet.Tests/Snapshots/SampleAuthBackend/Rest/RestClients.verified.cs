@@ -3,7 +3,7 @@
 
 namespace SampleAuthBackend.Client.Rest;
 
-using SampleAuthBackend.Client.Contracts;
+using global::SampleAuthBackend.Client.Contracts;
 
 public abstract record AuthExpireResult : global::SampleAuthBackend.Client.ApiResult
 {

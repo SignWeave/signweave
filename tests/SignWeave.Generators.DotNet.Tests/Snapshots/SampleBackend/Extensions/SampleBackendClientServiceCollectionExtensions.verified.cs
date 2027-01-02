@@ -3,9 +3,9 @@
 
 namespace SampleBackend.Client.Extensions;
 
-using Microsoft.Extensions.DependencyInjection;
-using SampleBackend.Client;
-using SampleBackend.Client.Options;
+using global::Microsoft.Extensions.DependencyInjection;
+using global::SampleBackend.Client;
+using global::SampleBackend.Client.Options;
 
 public static class SampleBackendClientServiceCollectionExtensions
 {

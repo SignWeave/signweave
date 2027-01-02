@@ -19,12 +19,12 @@ internal static class FacadeEmitter
 
         sb.Append("namespace ").Append(options.RootNamespace).AppendLine(";");
         sb.AppendLine();
-        sb.AppendLine("using Microsoft.AspNetCore.SignalR.Client;");
-        sb.Append("using ").Append(options.RootNamespace).AppendLine(".Hubs;");
-        sb.Append("using ").Append(options.RootNamespace).AppendLine(".Options;");
+        sb.AppendLine("using global::Microsoft.AspNetCore.SignalR.Client;");
+        sb.Append("using global::").Append(options.RootNamespace).AppendLine(".Hubs;");
+        sb.Append("using global::").Append(options.RootNamespace).AppendLine(".Options;");
         // Without a REST client no file declares the namespace (#224).
         if (model.Rest.Count > 0)
-            sb.Append("using ").Append(options.RootNamespace).AppendLine(".Rest;");
+            sb.Append("using global::").Append(options.RootNamespace).AppendLine(".Rest;");
         sb.AppendLine();
 
         AppendInterface(sb, projectName);
@@ -186,7 +186,7 @@ internal static class FacadeEmitter
                     // Not waited for: blocking here could be a deadlock, and nobody has used it yet, so
                     // there is no connection to stop.
                     if (created is global::System.IAsyncDisposable asynchronous)
-                        _ = asynchronous.DisposeAsync().AsTask();
+                        asynchronous.DisposeAsync().AsTask();
                     else
                         (created as global::System.IDisposable)?.Dispose();
                     throw new global::System.ObjectDisposedException(_owner);
